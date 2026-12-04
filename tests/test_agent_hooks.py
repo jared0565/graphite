@@ -2727,3 +2727,21 @@ def test_a_subshell_or_a_substitution_is_set_apart(
     from graphite.agent_hooks import _command_lines
 
     assert _command_lines(command, powershell) == (lines, nested)
+
+
+def test_a_denied_variable_path_search_is_told_the_path_must_be_written_out(
+    built_repo: Path,
+) -> None:
+    """Channel round 361. A search of one file whose path came through a
+    variable is denied, since the hook cannot expand it; the message used to
+    end "scoped to a single file path are always allowed", which is what the
+    reader had just done. It now says what the hook needs."""
+    out = handle_pre_tool_use(
+        _bash_payload(built_repo, 'P="$TMPDIR/probe.txt"; grep target_symbol "$P"'), "strict"
+    )
+
+    specific = (out or {}).get("hookSpecificOutput", {})
+    assert specific.get("permissionDecision") == "deny", out
+    reason = specific.get("permissionDecisionReason", "")
+    assert "literally written file path" in reason, reason
+    assert "variable" in reason, reason

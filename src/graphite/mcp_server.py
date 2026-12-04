@@ -20,6 +20,7 @@ except ImportError:
 
 import networkx as nx
 
+from . import __version__
 from .analyze import analyze
 from .graph_io import GraphReadError, load_validated_graph_bundle
 from .query import query
@@ -492,8 +493,18 @@ def _register_tool_handlers(server: Any, graphite: GraphiteMCPServer) -> None:
     server.add_request_handler("tools/call", CallToolRequestParams, handle_call_tool)
 
 
+def new_server() -> Server:
+    """The MCP server, reporting graphite's own version in `serverInfo`.
+
+    Left unset, the SDK fills `serverInfo.version` with its OWN version, so a
+    client was told `graphite 1.29.0` by a graphite 1.9.4 (channel round 345)
+    and could not tell which graphite it was talking to.
+    """
+    return Server("graphite", version=__version__)
+
+
 def main() -> int:
-    server = Server("graphite")
+    server = new_server()
     graphite = GraphiteMCPServer()
     _register_tool_handlers(server, graphite)
 
