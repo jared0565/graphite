@@ -372,7 +372,12 @@ def test_query_verb_outputs_are_golden_stable() -> None:
         "truncated": False,
         "limits": {"max_results": 200},
         "callers": [
-            {"id": "src_app_main", "name": "main", "kind": "function", "source_file": "src/app.ts"}
+            # `via` since the Python value-reference change: how each row of
+            # `callers` / `calls` is reached. Additive, in every language.
+            {
+                "id": "src_app_main", "name": "main", "kind": "function",
+                "source_file": "src/app.ts", "via": ["calls"],
+            }
         ],
         "resolution": [
             {"role": "node", "input": "helper", "node": "src_lib_helper", "type": "name"}
@@ -390,7 +395,10 @@ def test_query_verb_outputs_are_golden_stable() -> None:
         "truncated": False,
         "limits": {"max_results": 200},
         "calls": [
-            {"id": "src_lib_helper", "name": "helper", "kind": "function", "source_file": "src/lib.ts"}
+            {
+                "id": "src_lib_helper", "name": "helper", "kind": "function",
+                "source_file": "src/lib.ts", "via": ["calls"],
+            }
         ],
         "resolution": [
             {"role": "node", "input": "main", "node": "src_app_main", "type": "name"}

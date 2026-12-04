@@ -186,6 +186,34 @@ CAVEAT_REGISTRY: tuple[dict[str, Any], ...] = (
         "only_when_empty": True,
     },
     {
+        "code": "python-value-reference",
+        "relations": ("calls",),
+        "languages": ("python",),
+        "summary": (
+            "some of these rows pass the function as a VALUE (an argument, an assignment, "
+            "a return or a container element) instead of calling it -- see `via` on each "
+            "row; it runs wherever that value is later invoked, which may not be the "
+            "listed function"
+        ),
+        "since": "2026-12-04",
+        # Channel rounds 303 and 362. A function passed as a value made no
+        # edge, so `callers` listed the direct calls alone and a non-empty
+        # list at decision_grade read as complete: four `functools.partial`
+        # sites missing in one repository, every MCP handler in another. The
+        # value use is now a `references` edge and a row of the answer.
+        #
+        # CONDITIONAL: emitted only where the answer holds such a row
+        # (`answer.value_references`, counted over every row and not the
+        # `max_results` slice), or where the count could not be taken.
+        #
+        # A DISCLOSURE, not a blind spot: the rows it describes are correct.
+        # The grade is not capped for it, since that would grade the more
+        # complete answer below one whose value uses went undetected, and
+        # `graphite debt` does not list it, since nothing is owed.
+        "kind": "disclosure",
+        "only_when_value_reference": True,
+    },
+    {
         "code": "python-nested-name-shared-id",
         "relations": ("calls",),
         "languages": ("python",),
@@ -622,8 +650,16 @@ def build_answer_block(
     empty_meaning: str | None = None,
     case_ambiguous: bool = False,
     targets: Iterable[str | None] = (),
+    counts_value_references: bool = False,
+    value_references: int | None = 0,
 ) -> dict[str, Any] | None:
     """The `answer` block for one graph answer, or None (fail-open).
+
+    ``counts_value_references`` says the verb lists call/reference rows, and
+    ``value_references`` how many of them are Python value references: None
+    where the count could not be taken. The block then carries the count, and
+    the `python-value-reference` caveat where it is not 0. Not counted is
+    disclosed like a positive count, since saying nothing would read as none.
 
     ``targets`` are the nodes the answer is about. Where an unresolved
     in-repo Python import is written in, or may be of, one of their files
@@ -688,6 +724,9 @@ def build_answer_block(
             non_detecting_relations(relation_set, language_set)
         )
         import_unresolved = "python" in language_set and unresolved_import_touches(g, targets)
+        has_value_references = (
+            counts_value_references and "python" in language_set and value_references != 0
+        )
         if degraded or unmeasured:
             grade = GRADE_INCONCLUSIVE if empty else GRADE_ADVISORY
         elif undetectable_absence or case_ambiguous or import_unresolved:
@@ -710,6 +749,8 @@ def build_answer_block(
                 # the same reason.
                 else import_unresolved
                 if e.get("only_when_import_unresolved")
+                else has_value_references
+                if e.get("only_when_value_reference")
                 else relation_set.intersection(e["relations"])
                 and language_set.intersection(e["languages"])
                 # A conditional caveat is emitted only where it applies, so its
@@ -727,6 +768,10 @@ def build_answer_block(
         }
         if empty and empty_meaning:
             block["empty_meaning"] = empty_meaning
+        if counts_value_references and "python" in language_set:
+            # Python alone: no other language's value uses are modelled, and a
+            # 0 on such an answer would read as "none" where it means "not looked for".
+            block["value_references"] = value_references
         return block
     except Exception:
         return None

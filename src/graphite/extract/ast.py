@@ -10,7 +10,7 @@ import unicodedata
 import dataclasses
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Collection, Final, Iterable, Sequence
+from typing import Any, Collection, Final, Iterable, Iterator, Sequence
 
 from ..cache import Cache
 from ..config import Config
@@ -1559,6 +1559,104 @@ def _python_definition_id(resolution: Resolution, ids: dict[tuple[str, bool], st
     return resolution.target
 
 
+#: Confidence of a Python `references` edge: a function used as a VALUE. The
+#: bound-only filter in `_merge` keys on it, so another language's
+#: `references` edges are never touched.
+PY_VALUE_REFERENCE = "PY_VALUE_REFERENCE"
+
+#: Nodes whose every direct expression child is a value: an argument, an element.
+_PY_VALUE_SEQUENCES = frozenset({"argument_list", "list", "tuple", "set", "expression_list"})
+#: Nodes whose one field holds a value.
+_PY_VALUE_FIELDS = {
+    "keyword_argument": ("value",),
+    "pair": ("value",),  # never `key`; a dict comprehension's body is a pair too
+    "default_parameter": ("value",),
+    "typed_default_parameter": ("value",),
+    "named_expression": ("value",),
+    "assignment": ("right",),
+    "lambda": ("body",),
+    "boolean_operator": ("left", "right"),
+    "list_comprehension": ("body",),
+    "set_comprehension": ("body",),
+    "generator_expression": ("body",),
+}
+
+
+def _python_value_operands(node: Any) -> Iterator[Any]:
+    """The expressions `node` holds in a VALUE position, parentheses removed.
+
+    A value position is one where what the expression names is handed on to
+    be invoked somewhere else: an argument, the right of an assignment, a
+    returned or yielded value, an element of a container, a default, the body
+    of a lambda or a comprehension, an arm of a conditional, an operand of
+    `and`/`or`. Left out on purpose: what a call calls (that is a call), the
+    object of an attribute, a comparison, a subscript, a splat, a dict key, a
+    condition, `x += f`, and a decorator (the decorated function is not
+    passed on by name).
+    """
+    kind = node.type
+    operands: list[Any] = []
+    if kind in _PY_VALUE_SEQUENCES:
+        # A keyword argument and a splat are children too, and are not names:
+        # the first is read as its own node, the second names no function.
+        operands = list(node.named_children)
+    elif kind in _PY_VALUE_FIELDS:
+        operands = [node.child_by_field_name(name) for name in _PY_VALUE_FIELDS[kind]]
+    elif kind == "return_statement" or (
+        kind == "yield" and not any(child.type == "from" for child in node.children)
+    ):
+        operands = [child for child in node.named_children if child.type != "comment"]
+    elif kind == "conditional_expression":
+        # value `if` condition `else` value: the middle one is the condition.
+        parts = [child for child in node.named_children if child.type != "comment"]
+        operands = [parts[0], parts[2]] if len(parts) == 3 else []
+    for operand in operands:
+        while operand is not None and operand.type == "parenthesized_expression":
+            operand = next((child for child in operand.named_children if child.type != "comment"), None)
+        if operand is not None:
+            yield operand
+
+
+def _python_value_reference(
+    operand: Any, table: ScopeTable, ids: dict[tuple[str, bool], str]
+) -> str | None:
+    """The id a value operand names, where a call of the same spelling would bind.
+
+    A bare name that denotes one definition or one imported symbol, or
+    `module.name` on an imported in-repo module. Anything else -- a
+    parameter, a local value, a name bound twice, an external or unresolved
+    import, a builtin, `self.x` -- names no definition and gives None. The
+    id may still be a class, a method or nothing at all; `_merge` keeps the
+    edge only where it is a function.
+    """
+    def _text(node: Any) -> str:
+        return node.text.decode("utf-8", errors="ignore") if node is not None and node.text else ""
+
+    if operand.type == "identifier":
+        scope = table.scope_of_name(operand)
+        if scope is None:
+            return None
+        named = resolve(scope, _text(operand))
+        if named.kind == "def" and named.qualname is not None:
+            return ids.get((named.qualname, named.module_level))
+        if named.kind == "symbol":
+            return named.target
+        if named.kind == "member" and named.target is not None and named.qualname is not None:
+            return _make_id(named.target, named.qualname)
+        return None
+    if operand.type == "attribute":
+        obj, attr = operand.child_by_field_name("object"), _text(operand.child_by_field_name("attribute"))
+        if obj is None or obj.type != "identifier" or not attr:
+            return None
+        scope = table.scope_of_name(obj)
+        if scope is None:
+            return None
+        root = resolve(scope, _text(obj))
+        if root.kind == "alias" and root.target:
+            return _make_id(root.target, attr)
+    return None
+
+
 def _python_call_target(func: Any) -> tuple[str | None, str | None, str | None]:
     """(bare_name, object_name, attribute_name) for a Python call's function node."""
     def _text(n: Any) -> str | None:
@@ -1817,6 +1915,15 @@ def _extract_python(file_id: str, rel_path: str, source: bytes, tree: Any, sourc
                 result.edges.append(edge)
             walk_children(node, parent_id, scope_id)
         else:
+            # A function used as a VALUE here (rounds 303, 362): no call site,
+            # so it made no edge, and `callers` listed the direct calls alone.
+            for operand in _python_value_operands(node):
+                referenced = _python_value_reference(operand, table, ids)
+                if referenced is not None:
+                    result.edges.append(_edge(
+                        scope_id, referenced, "references", rel_path, _line(operand),
+                        confidence=PY_VALUE_REFERENCE,
+                    ))
             walk_children(node, parent_id, scope_id)
 
     def walk_children(node: Any, parent_id: str | None, scope_id: str) -> None:
@@ -3065,6 +3172,20 @@ def _merge(results: list[ExtractionResult]) -> ExtractionResult:
     # methods at once, and because re-pointing can create duplicate edges (e.g.
     # `a.foo()` and `b.foo()` both -> the real `foo`) that the dedup below merges.
     all_edges = _resolve_method_dispatch(all_nodes, all_edges)
+
+    # A Python value reference is kept only where it ends at a function that
+    # is not a method. The resolver names an id, not a kind: the name may be
+    # a class, a method, or a name its module does not define. An edge to any
+    # of those would list a caller that is none, or invent a node. A value
+    # use that is dropped leaves nothing: references are not in the health
+    # ratio, so there is no denominator to keep it in.
+    functions = {
+        n.get("id") for n in all_nodes if n.get("kind") == "function" and not n.get("is_method")
+    }
+    all_edges = [
+        e for e in all_edges
+        if e.get("confidence") != PY_VALUE_REFERENCE or e.get("target") in functions
+    ]
 
     all_nodes.sort(key=lambda n: (n.get("id", ""), n.get("source_file", "")))
     seen_nodes: set[str] = set()

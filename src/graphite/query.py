@@ -46,6 +46,13 @@ def _capped_edge_listing(
             if any(r in _CALL_RELATIONS for r in edge_relations(g[node_id][s]))
         ]
     shown = full[:cap]
+
+    def _row(other: str) -> dict[str, Any]:
+        # How the row is reached: a call, a value reference, or both. A
+        # function that only PASSES the target does not run it at that site.
+        edge = g[other][node_id] if incoming else g[node_id][other]
+        return {**_node_view(g, other), "via": sorted(_CALL_RELATIONS.intersection(edge_relations(edge)))}
+
     return _attach_resolution({
         "node": node_id,
         "match": _match_meta(token, detail),
@@ -53,8 +60,28 @@ def _capped_edge_listing(
         "total": len(full),
         "truncated": len(full) > cap,
         "limits": {"max_results": cap},
-        key: [_node_view(g, n) for n in shown],
+        key: [_row(n) for n in shown],
     }, g)
+
+
+#: Verbs whose rows may be Python value references, and whether each reads in-edges.
+_VALUE_REFERENCE_VERBS: dict[str, bool] = {"callers": True, "calls": False}
+
+
+def _value_reference_count(g: nx.DiGraph, node_id: str, incoming: bool) -> int:
+    """How many of a node's call/reference rows are Python value references.
+
+    Over every row, not the `max_results` slice: the caveat it feeds is about
+    the answer, and a reader of a truncated one must still be told.
+    """
+    edges = (
+        (g[p][node_id] for p in g.predecessors(node_id)) if incoming
+        else (g[node_id][s] for s in g.successors(node_id))
+    )
+    # Not filtered by language here: the block carries the count on a Python
+    # answer alone, and only Python makes a `references` edge that ends at a
+    # function.
+    return sum(1 for data in edges if "references" in edge_relations(data))
 
 
 def _verb_callers(g: nx.DiGraph, inputs: list[str], options: dict[str, Any]) -> dict[str, Any]:
@@ -404,6 +431,19 @@ def execute_plan(g: nx.DiGraph, plan: object) -> dict[str, Any]:
             resolved = envelope.get("resolution", [])
             seeds = [entry.get("node") for entry in resolved]
             matched_languages = languages_for_nodes(g, seeds)
+            counted = spec.name in _VALUE_REFERENCE_VERBS and not is_error
+            value_references: int | None = 0
+            if counted:
+                # In its own guard, so a fault here costs the count alone. In
+                # the block's guard it would drop the grade and every caveat
+                # with it, and a missing disclosure reads as "no value
+                # references". None means not counted, which is not 0.
+                try:
+                    value_references = _value_reference_count(
+                        g, result["node"], _VALUE_REFERENCE_VERBS[spec.name]
+                    )
+                except Exception:
+                    value_references = None
             block = build_answer_block(
                 g,
                 relations=spec.relations,
@@ -412,6 +452,8 @@ def execute_plan(g: nx.DiGraph, plan: object) -> dict[str, Any]:
                 empty_meaning=spec.empty_meaning or None,
                 case_ambiguous=any(entry.get("case_ambiguous") for entry in resolved),
                 targets=seeds,
+                counts_value_references=counted,
+                value_references=value_references,
             )
             if block is not None:
                 envelope["answer"] = block

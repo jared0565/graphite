@@ -360,6 +360,10 @@ def test_registry_initial_entries():
         # Conditional: on an answer only where such an import is written in,
         # or may be of, the target's file.
         "python-import-unresolved-in-repo",
+        # Channel rounds 303 and 362, declared 2026-12-04: a function passed
+        # as a value is now a row of the answer. Conditional, and a disclosure
+        # (the rows are correct): on an answer only where it holds such a row.
+        "python-value-reference",
     }
 
 

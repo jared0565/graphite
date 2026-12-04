@@ -240,6 +240,18 @@ this answer actually walked, not the whole graph:
   apply even at decision_grade.
 - `empty_meaning` — what an empty primary result asserts ("no bound
   callers found"): a measurement statement, not proof of absence.
+- `via`, on each row of `callers` and `calls` — how the row is reached:
+  `["calls"]`, `["references"]`, or both. A Python function that passes
+  another as a VALUE (`partial(f, x)`, `Timer(5, f)`, `run(f, x)`, an
+  assignment, a return, a container element) is a `references` row: it
+  hands `f` on and does not run it at that site.
+- `value_references`, on a Python `callers` or `calls` answer — how many
+  rows of the whole answer (not of the `max_results` slice) are reached
+  through `references`. `null` means the count could not be taken. The
+  `python-value-reference` caveat is present whenever it is not 0. It does
+  not lower the grade: the rows are correct. Not modelled, and so still
+  missing from an answer: `self.method` and `obj.method` passed as values,
+  decorator registration (`@app.route(...)`), and classes passed as values.
 
 The block may be absent (fail-open); treat absence as "no scoped signal —
 fall back to resolution_health".

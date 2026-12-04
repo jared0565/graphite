@@ -159,9 +159,16 @@ class ScopeTable:
     #: statement ran it. And the names a `type` statement of the body binds,
     #: which are recorded nowhere else: no other reader asks for them.
     conditional: dict[int, set[str]] = field(default_factory=dict)
+    #: identifier node id -> the scope the name is EVALUATED in. A default and
+    #: a decorator are evaluated where the `def` is written, not inside it.
+    name_scope: dict[int, PyScope] = field(default_factory=dict)
 
     def scope_of_call(self, call_node: Any) -> PyScope:
         return self.call_scope.get(call_node.id, self.module)
+
+    def scope_of_name(self, identifier_node: Any) -> PyScope | None:
+        """Where a name is evaluated, or None for one the collector did not walk."""
+        return self.name_scope.get(identifier_node.id)
 
     def module_defines(self, name: str) -> bool:
         """A def or class at module scope binds `name`, so `_make_id(file, name)` is its id."""
@@ -372,6 +379,7 @@ def collect_scopes(root: Any, import_bindings: ImportBindings, name_of: NameOf) 
     #: id() of the binder a class statement makes -> the scope of that class's body
     class_body: dict[int, PyScope] = {}
     conditional: dict[int, set[str]] = {}
+    name_scope: dict[int, PyScope] = {}
     #: (scope the statement is in, name, attribute) for each `name.attribute`
     #: that a statement assigns or deletes
     attribute_binds: list[tuple[PyScope, str, str]] = []
@@ -479,6 +487,9 @@ def collect_scopes(root: Any, import_bindings: ImportBindings, name_of: NameOf) 
             for local, import_kind, target in import_bindings(node):
                 scope.bind(local, Binder("import", import_kind=import_kind, target=target))
             return
+        if kind == "identifier":
+            name_scope[node.id] = scope
+            return
         if kind == "call":
             call_scope[node.id] = scope
         elif kind == "assignment":
@@ -568,7 +579,9 @@ def collect_scopes(root: Any, import_bindings: ImportBindings, name_of: NameOf) 
             on_class = binder.class_of if binder.class_of is not None else class_body.get(id(binder))
             if on_class is not None:
                 class_binds.setdefault(id(on_class), set()).add(attr)
-    return ScopeTable(module, call_scope, definitions, class_scope, instance_binds, class_binds, conditional)
+    return ScopeTable(
+        module, call_scope, definitions, class_scope, instance_binds, class_binds, conditional, name_scope
+    )
 
 
 def _relocate_declarations(scopes: list[PyScope], module: PyScope) -> None:
