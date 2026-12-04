@@ -1502,7 +1502,9 @@ def _denial_for(root: Path, searches: list[_Search]) -> str | None:
             f"({node_id}). Use the graph instead of cross-file grep: "
             f'python -m graphite query "callers {token}" | python -m graphite query "calls {token}" | '
             f'python -m graphite search "{token}" | python -m graphite context <file>. '
-            "Literal-text searches scoped to a single file path are always allowed."
+            "Literal-text searches scoped to a single, literally written file path are "
+            "always allowed. A path held in a variable cannot be checked here: write "
+            "the path out, or use the Grep tool with a path."
         )
     return None
 
