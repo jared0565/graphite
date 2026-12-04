@@ -20,7 +20,8 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator
 
 #: (local name, kind, target) for each name one import statement binds. kind is
-#: "symbol", "alias", "external" or "unknown"; see `ast._python_import_bindings`.
+#: "symbol", "alias", "external", "unresolved" or "unknown"; see
+#: `ast._python_import_bindings`.
 ImportBindings = Callable[[Any], list[tuple[str, str, str | None]]]
 #: A def/class node's name segment exactly as its graph node records it, or None.
 NameOf = Callable[[Any], str | None]
@@ -665,6 +666,11 @@ def _outcome(binders: list[Binder], following: frozenset[int] = frozenset()) -> 
         (binder,) = distinct.values()
         if binder.kind in ("def", "class"):
             return Resolution("def", qualname=binder.qualname, module_level=binder.module_level)
+        if binder.kind == "import" and binder.import_kind == "unresolved":
+            # A module or a name of one, of a file the resolver could not
+            # reach: no local value, so no method is guessed for `m.f()`, and
+            # not external, so the call stays an unbound edge that is counted.
+            return Resolution("ambiguous-import")
         if binder.kind == "import" and binder.import_kind is not None and binder.import_kind != "unknown":
             return Resolution(binder.import_kind, target=binder.target)
         if binder.origin is not None and binder.origin[0] in ("name", "attr"):

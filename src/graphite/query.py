@@ -411,6 +411,7 @@ def execute_plan(g: nx.DiGraph, plan: object) -> dict[str, Any]:
                 total=0 if _is_empty(spec, result) else 1,
                 empty_meaning=spec.empty_meaning or None,
                 case_ambiguous=any(entry.get("case_ambiguous") for entry in resolved),
+                targets=seeds,
             )
             if block is not None:
                 envelope["answer"] = block

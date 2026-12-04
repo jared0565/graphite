@@ -1340,7 +1340,8 @@ def _python_import_bindings(
 
     kind is "alias" (a module: target its file id, or None for the package root
     `import pkg.sub` binds), "symbol" (target the definition id in the module's
-    file), "external" (did not resolve in-repo), or "unknown" (no source index
+    file), "external" (did not resolve in-repo), "unresolved" (did not resolve,
+    but a file of the repo answers to the name), or "unknown" (no source index
     to ask). For `from P import name`, `P.name` is tried as a MODULE first.
     Star imports bind nothing this can name.
 
@@ -1350,6 +1351,14 @@ def _python_import_bindings(
     """
     def _text(n: Any) -> str:
         return n.text.decode("utf-8", errors="ignore") if n is not None and n.text else ""
+
+    def _missed(module: str, dots: int = 0) -> str:
+        # "unresolved": an absolute import no stated root reaches, of a name a
+        # file of this repository answers to. Not provably outside the repo,
+        # so a call through it is not EXTERNAL_CALL and stays counted.
+        if dots == 0 and source_index is not None and source_index.python_import_may_be_in_repo(module):
+            return "unresolved"
+        return "external"
 
     out: list[tuple[str, str, str | None]] = []
     if node.type == "import_statement":
@@ -1363,12 +1372,12 @@ def _python_import_bindings(
                     out.append((root, "unknown", None))
                 elif "." not in module:
                     resolved = source_index.resolve_python_module(rel_path, module)
-                    out.append((module, "alias", _file_node_id(resolved, source_index)) if resolved else (module, "external", None))
+                    out.append((module, "alias", _file_node_id(resolved, source_index)) if resolved else (module, _missed(module), None))
                 elif source_index.resolve_python_module(rel_path, root) is None:
                     # `import pkg.sub` binds only the root name `pkg`. Mark it
                     # external ONLY if that root does not resolve in-repo -- a
                     # false external costs more than a missed one (spec §4.2).
-                    out.append((root, "external", None))
+                    out.append((root, _missed(root), None))
                 else:
                     out.append((root, "alias", None))
             elif child.type == "aliased_import":
@@ -1380,7 +1389,7 @@ def _python_import_bindings(
                     out.append((local, "unknown", None))
                     continue
                 resolved = source_index.resolve_python_module(rel_path, module)
-                out.append((local, "alias", _file_node_id(resolved, source_index)) if resolved else (local, "external", None))
+                out.append((local, "alias", _file_node_id(resolved, source_index)) if resolved else (local, _missed(module), None))
     elif node.type == "import_from_statement":
         modules = _python_import_modules(node)
         if not modules:
@@ -1417,7 +1426,7 @@ def _python_import_bindings(
                 defining, defined_as = source_index.follow_python_reexport(parent, original)
                 out.append((local, "symbol", _make_id(_file_node_id(defining, source_index), defined_as)))
             else:
-                out.append((local, "external", None))
+                out.append((local, _missed(base_module, dots), None))
     return out
 
 
@@ -1706,6 +1715,21 @@ def _extract_python(file_id: str, rel_path: str, source: bytes, tree: Any, sourc
                             file_id, _file_node_id(ancestor, source_index), "imports", rel_path,
                             _line(node), confidence="EXACT_IMPORT",
                         ))
+                elif (
+                    dots == 0 and source_index is not None
+                    and source_index.python_import_may_be_in_repo(module)
+                ):
+                    # No stated root reaches it, but a file of this repository
+                    # answers to the name: a miss, at default confidence, so it
+                    # stays in the imports denominator. Tagged external it left
+                    # it, and an empty `imported-by` graded decision_grade
+                    # while false.
+                    missed = _edge(file_id, _make_id(module), "imports", rel_path, _line(node))
+                    # The name as written, which the placeholder id does not
+                    # keep: the answer contract reads it to tell which files
+                    # this import may be of (`answer_contract`).
+                    missed["unresolved_module"] = module
+                    result.edges.append(missed)
                 else:
                     result.edges.append(_edge(
                         file_id, _make_id(module) if module else _make_id("package"),
@@ -2166,6 +2190,11 @@ def extract_file(entry: FileEntry, cfg: Config, cache: Cache | None = None, sour
             # package's `__init__.py` re-exports it from, and that file's bytes
             # are not the importer's (#87).
             cache_language = f"{cache_language}:rx{source_index.python_reexport_digest()}"
+            roots_digest = source_index.python_roots_digest()
+            if roots_digest:
+                # A declared import root is read from a config file's text, so
+                # neither the importer's bytes nor the file set sees it change.
+                cache_language = f"{cache_language}:pr{roots_digest}"
     if source_index is not None and source_index.file_ids:
         # A file node id is the plain one unless another path shares it, and an
         # import edge names its target by that id; so a cached extraction is

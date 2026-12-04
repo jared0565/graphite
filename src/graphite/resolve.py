@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import ast
+import configparser
 import hashlib
 import json
 import posixpath
+import shlex
+import sys
 import tomllib
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -197,6 +200,12 @@ class SourceIndex:
     # path has too (#82). Empty for a tree without such a pair. Set by
     # `extract_all`, which owns how a file node id is made.
     file_ids: dict[str, str] = field(default_factory=dict, compare=False, repr=False)
+    # (scope dir, root dir) per place the repository itself says an absolute
+    # Python import is looked up, beyond the repository root and `src/`: the
+    # directory of a nested project file, and each entry of pytest's
+    # `pythonpath`. A root applies only to importers under its scope, and the
+    # nearest scope is tried first. See `_load_python_roots`.
+    python_roots: tuple[tuple[str, str], ...] = ()
 
     @classmethod
     def from_entries(cls, entries: Iterable[FileEntry], cfg: Config | None = None) -> "SourceIndex":
@@ -222,7 +231,43 @@ class SourceIndex:
             cargo_dependencies=_load_cargo_dependencies(root, frozenset(rel_paths)),
             cargo_crate_dependencies=_load_cargo_crate_dependencies(root, frozenset(rel_paths)),
             python_reexports=_python_reexports(entries),
+            python_roots=_load_python_roots(root, frozenset(rel_paths)),
         )
+
+    def python_roots_digest(self) -> str:
+        """Digest of the declared import roots, for the cache key of a Python file.
+
+        A root comes from the TEXT of a config file, so an importer's bytes and
+        the file set can both stay the same while what its imports bind to
+        changes. Empty when the repository declares none, so that a tree
+        without them keeps the keys it had.
+        """
+        if not self.python_roots:
+            return ""
+        digest = hashlib.blake2b(digest_size=8)
+        for scope, root_dir in self.python_roots:
+            digest.update(f"{scope}\0{root_dir}\0".encode("utf-8", errors="replace"))
+        return digest.hexdigest()
+
+    def python_import_may_be_in_repo(self, module: str) -> bool:
+        """Could an absolute import that did NOT resolve still name a file of the tree?
+
+        True when the first segment is the name of a module or package that
+        sits directly in a directory which is not itself a package: with that
+        directory on `sys.path` (a path entry no config file states, a script's
+        own directory) the import is this repository's code. Such an import is
+        unresolved, not external; tagging it external took it out of the
+        resolution-health denominator, and the ratio rose where binding failed.
+
+        A module INSIDE a package answers to its dotted name only, so
+        `pkg/requests.py` says nothing about `import requests`. A standard
+        library name is the standard library unless a declared root says
+        otherwise, and a declared root would have resolved it.
+        """
+        top = module.split(".", 1)[0] if module else ""
+        if not top or top in _STDLIB_MODULE_NAMES:
+            return False
+        return top in _python_top_level_names(self.rel_paths)
 
     def python_reexport_digest(self) -> str:
         """Digest of the re-export table, for the cache key of a Python file.
@@ -334,9 +379,11 @@ class SourceIndex:
     ) -> str | None:
         """Lexically resolve a Python module path to a repo rel_path, else None.
 
-        Absolute: roots "" then "src"; relative: anchored at the importer's
-        directory, one level up per dot beyond the first. Purely repo-relative:
-        no sys.path, so a repo file shadowing a stdlib name wins.
+        Absolute: the declared roots whose scope holds the importer, nearest
+        scope first (`python_roots`), then "" and "src"; relative: anchored at
+        the importer's directory, one level up per dot beyond the first.
+        Purely repo-relative: no sys.path, so a repo file shadowing a stdlib
+        name wins.
         """
         parts = [p for p in module.split(".") if p] if module else []
         candidates: list[str] = []
@@ -353,7 +400,13 @@ class SourceIndex:
             if not parts:
                 return None
             joined = "/".join(parts)
-            for root in ("", "src"):
+            # Stable, so the order within one scope is the order stated.
+            roots = [
+                root_dir
+                for scope, root_dir in sorted(self.python_roots, key=lambda item: -len(item[0]))
+                if not scope or importer_rel_path.startswith(f"{scope}/")
+            ]
+            for root in dict.fromkeys((*roots, "", "src")):
                 base = f"{root}/{joined}" if root else joined
                 candidates.extend(_python_module_candidates(base))
         for candidate in candidates:
@@ -520,6 +573,145 @@ def _candidate_paths(base: PurePosixPath) -> list[str]:
     out.extend(f"{base_str}{ext}" for ext in _TS_EXTENSIONS)
     out.extend(f"{base_str}/{name}" for name in _INDEX_NAMES)
     return out
+
+
+#: Names the interpreter's own library answers to. Read from the running
+#: interpreter: a name added or dropped between Python versions moves one
+#: import between "external" and "unresolved", never to a wrong file.
+_STDLIB_MODULE_NAMES: Final = frozenset(sys.stdlib_module_names)
+
+#: A file that makes its directory a Python project, whose packages are
+#: imported from that directory or from its `src/`.
+_PYTHON_PROJECT_FILES: Final = ("pyproject.toml", "setup.py", "setup.cfg")
+
+#: Where pytest reads `pythonpath`, and the section it reads it from.
+_PYTEST_INI_SECTIONS: Final = {"pytest.ini": "pytest", "tox.ini": "pytest", "setup.cfg": "tool:pytest"}
+
+
+@lru_cache(maxsize=8)
+def _python_top_level_names(rel_paths: frozenset[str]) -> frozenset[str]:
+    """Names of the modules and packages that sit directly in a non-package directory."""
+    names: set[str] = set()
+    for rel in rel_paths:
+        if not rel.endswith(".py"):
+            continue
+        path = PurePosixPath(rel)
+        if path.name == "__init__.py":
+            # The package is the directory; what must not be a package is the
+            # directory that holds it.
+            if len(path.parts) < 2:
+                continue
+            name, holder = path.parent.name, path.parent.parent
+        else:
+            name, holder = path.stem, path.parent
+        holder_dir = holder.as_posix()
+        init = "__init__.py" if holder_dir == "." else f"{holder_dir}/__init__.py"
+        if init not in rel_paths:
+            names.add(name)
+    return frozenset(names)
+
+
+def _repo_relative_dir(scope: str, entry: str) -> str | None:
+    """`entry`, written in a config file in `scope`, as a directory of the tree.
+
+    None for a path that is absolute or that leaves the repository: it names
+    no file of the tree. "" is the repository root.
+    """
+    entry = entry.strip().replace("\\", "/")
+    if not entry or entry.startswith("/") or (len(entry) > 1 and entry[1] == ":"):
+        return None
+    normalized = posixpath.normpath(f"{scope}/{entry}" if scope else entry)
+    if normalized == ".":
+        return ""
+    if normalized == ".." or normalized.startswith("../"):
+        return None
+    return normalized
+
+
+def _split_ini_paths(value: object) -> list[str]:
+    """A `pythonpath` value as pytest reads it: a list, or one shell-split string."""
+    if isinstance(value, str):
+        try:
+            return shlex.split(value)
+        except ValueError:
+            return value.split()
+    if isinstance(value, list):
+        return [item for item in value if isinstance(item, str)]
+    return []
+
+
+def _pytest_pythonpath(root: Path, rel: str) -> list[str]:
+    """The `pythonpath` entries one config file states. Total: none on any failure.
+
+    Extraction must never fail because a repo ships a bad config file.
+    """
+    name = PurePosixPath(rel).name
+    try:
+        text = (root / rel).read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return []
+    if name == "pyproject.toml":
+        try:
+            data: object = tomllib.loads(text)
+        except (ValueError, RecursionError):
+            return []
+        for key in ("tool", "pytest"):
+            data = data.get(key) if isinstance(data, dict) else None
+        if not isinstance(data, dict):
+            return []
+        # `[tool.pytest.ini_options]`, and the `[tool.pytest]` table itself,
+        # which newer pytest reads the same key from.
+        ini_options = data.get("ini_options")
+        entries = _split_ini_paths(ini_options.get("pythonpath")) if isinstance(ini_options, dict) else []
+        return entries + _split_ini_paths(data.get("pythonpath"))
+    section = _PYTEST_INI_SECTIONS.get(name)
+    if section is None:
+        return []
+    parser = configparser.ConfigParser(interpolation=None)
+    try:
+        parser.read_string(text)
+        value = parser.get(section, "pythonpath", fallback="")
+    except (configparser.Error, ValueError):
+        return []
+    return _split_ini_paths(value)
+
+
+def _load_python_roots(root: Path, rel_paths: frozenset[str]) -> tuple[tuple[str, str], ...]:
+    """(scope dir, root dir) for every import root the repository states.
+
+    * pytest's `pythonpath` (pytest.ini, pyproject.toml, tox.ini, setup.cfg):
+      each entry, read relative to its config file, for importers under that
+      file's directory. pytest puts these at the FRONT of `sys.path`, so they
+      come before the project's own directory.
+    * a project file (pyproject.toml, setup.py, setup.cfg) in a directory
+      below the repository root: that directory and its `src/`, for importers
+      under it. The repository root's own are the defaults every importer
+      already gets.
+
+    Longest scope first, so the nearest statement wins; the order within one
+    scope is the order above.
+    """
+    by_scope: dict[str, list[str]] = {}
+    for rel in sorted(rel_paths):
+        path = PurePosixPath(rel)
+        if path.name not in _PYTHON_PROJECT_FILES and path.name not in _PYTEST_INI_SECTIONS:
+            continue
+        parent = path.parent.as_posix()
+        scope = "" if parent == "." else parent
+        roots = by_scope.setdefault(scope, [])
+        for entry in _pytest_pythonpath(root, rel):
+            root_dir = _repo_relative_dir(scope, entry)
+            if root_dir is not None:
+                roots.append(root_dir)
+    for rel in sorted(rel_paths):
+        path = PurePosixPath(rel)
+        parent = path.parent.as_posix()
+        if path.name in _PYTHON_PROJECT_FILES and parent != ".":
+            by_scope.setdefault(parent, []).extend((parent, f"{parent}/src"))
+    out: list[tuple[str, str]] = []
+    for scope in sorted(by_scope, key=lambda s: (-len(s), s)):
+        out.extend((scope, root_dir) for root_dir in dict.fromkeys(by_scope[scope]))
+    return tuple(out)
 
 
 def _python_module_candidates(base: str) -> list[str]:

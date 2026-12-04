@@ -10,11 +10,12 @@ callers omit the key; the block may be dropped, never wrong.
 """
 from __future__ import annotations
 
+from pathlib import PurePosixPath
 from typing import Any, Iterable, Sequence
 
 import networkx as nx
 
-from .health import RESOLUTION_HEALTHY_RATIO, _edge_language, resolution_health
+from .health import RESOLUTION_HEALTHY_RATIO, _edge_language, is_placeholder, resolution_health
 
 ANSWER_SCHEMA = 1
 
@@ -30,10 +31,101 @@ CASE_AMBIGUOUS_REASON = (
     "spelled as typed (ask again by node id)"
 )
 
+UNRESOLVED_IMPORT_CODE = "python-import-unresolved-in-repo"
+
+#: Why an empty answer under that caveat is not proof.
+UNRESOLVED_IMPORT_REASON = (
+    "a Python import that may be of this file is bound to no file (no stated "
+    "import root reaches it)"
+)
+
+
+def _module_runs(source_file: str) -> set[str]:
+    """Every dotted name `source_file`, or a package above it, could be imported as.
+
+    The root an unresolved import is looked up from is not known, so any
+    directory may be it: `a/b/c.py` is `c`, `b.c` or `a.b.c`, and an import of
+    `b` or `a.b` runs a package it sits in. An over-approximation on purpose;
+    what it costs is an `advisory` where `decision_grade` was earned.
+    """
+    parts = list(PurePosixPath(source_file).with_suffix("").parts)
+    if parts and parts[-1] == "__init__":
+        parts.pop()
+    return {
+        ".".join(parts[start:end])
+        for start in range(len(parts))
+        for end in range(start + 1, len(parts) + 1)
+    }
+
+
+def unresolved_import_touches(g: nx.DiGraph, targets: Iterable[str | None]) -> bool:
+    """Is an unresolved in-repo Python import written in, or possibly of, a target's file?
+
+    Such an import (`unresolved_module` on the edge) is one the extractor could
+    not bind though a file of the repository answers to its name. An answer
+    about a file it is written in is missing that dependency and the calls
+    through it; an answer about a file it may name is missing that importer
+    and its callers.
+    """
+    files = set()
+    for target in targets:
+        if target is None or target not in g:
+            continue
+        source_file = g.nodes[target].get("source_file")
+        if isinstance(source_file, str) and _edge_language(source_file) == "python":
+            files.add(source_file)
+    if not files:
+        return False
+    runs: set[str] = set()
+    for source_file in files:
+        runs |= _module_runs(source_file)
+    for _u, v, data in g.edges(data=True):
+        module = data.get("unresolved_module")
+        if not isinstance(module, str) or not module or not is_placeholder(g.nodes[v]):
+            continue
+        if data.get("source_file") in files:
+            return True
+        segments = module.split(".")
+        if any(".".join(segments[:end]) in runs for end in range(1, len(segments) + 1)):
+            return True
+    return False
+
+
 # Confirmed blindspot classes. Process rule (spec §5): a confirmed class
 # gets an entry the day it is confirmed, decoupled from its fix; fixed
 # classes get retired_by and are never emitted again.
 CAVEAT_REGISTRY: tuple[dict[str, Any], ...] = (
+    {
+        "code": UNRESOLVED_IMPORT_CODE,
+        "relations": ("calls", "imports"),
+        "languages": ("python",),
+        "summary": (
+            "a Python import names a module of this repository that no stated import "
+            "root reaches (not the repository root, src/, a nested project file, or "
+            "pytest's pythonpath), so it is bound to no file: this answer may be missing "
+            "that importer and every call made through it -- confirm with grep"
+        ),
+        "since": "2026-12-04",
+        # Channel rounds 344 and 349. An absolute import that did not resolve
+        # under the repository root or `src/` was tagged EXTERNAL_IMPORT, and
+        # calls through it EXTERNAL_CALL, so both left the denominator: a
+        # package beside its own setup.py one directory down read imports
+        # `total 15, bound 15, ratio 1.0, external 2466`, and `imported-by` on
+        # a module with two importers answered 0 at decision_grade.
+        #
+        # Stated roots now bind. What is left is a root nothing states (a
+        # script's own directory, a path entry set at run time), and that
+        # import is kept as a counted miss. One miss among a thousand imports
+        # does not move a ratio past the threshold -- measured on graphite
+        # itself, 1 in 1031 -- so the ratio cannot be what guards the answer.
+        #
+        # CONDITIONAL, and exact rather than a census: emitted only where such
+        # an import is written in the target's own file, or names a module
+        # path that the target's file could be imported under. `build_answer_block`
+        # emits it on the flag alone, as it does the entry below, so the grade
+        # is never capped with no caveat to say why.
+        "only_when_import_unresolved": True,
+    },
     {
         "code": CASE_AMBIGUOUS_CODE,
         "relations": ("calls", "imports"),
@@ -467,6 +559,13 @@ def is_case_ambiguous(block: dict[str, Any] | None) -> bool:
     return any(c.get("code") == CASE_AMBIGUOUS_CODE for c in block.get("caveats") or ())
 
 
+def has_unresolved_import(block: dict[str, Any] | None) -> bool:
+    """True when the answer is about a file an unresolved in-repo import touches."""
+    if not block:
+        return False
+    return any(c.get("code") == UNRESOLVED_IMPORT_CODE for c in block.get("caveats") or ())
+
+
 def empty_marker(block: dict[str, Any] | None) -> str:
     """Empty-listing text for an answer surface, scoped to the answer's grade.
 
@@ -492,6 +591,8 @@ def empty_marker(block: dict[str, Any] | None) -> str:
         # The pick leads: an answer for another symbol is the likelier cause of
         # "none", and it is the only cause where the relation has no
         # non-detection class (`imported-by` on Python).
+        if has_unresolved_import(block):
+            reasons.insert(0, UNRESOLVED_IMPORT_REASON)
         if is_case_ambiguous(block):
             reasons.insert(0, CASE_AMBIGUOUS_REASON)
         if reasons:
@@ -520,8 +621,14 @@ def build_answer_block(
     total: int,
     empty_meaning: str | None = None,
     case_ambiguous: bool = False,
+    targets: Iterable[str | None] = (),
 ) -> dict[str, Any] | None:
     """The `answer` block for one graph answer, or None (fail-open).
+
+    ``targets`` are the nodes the answer is about. Where an unresolved
+    in-repo Python import is written in, or may be of, one of their files
+    (`unresolved_import_touches`), the answer cannot grade `decision_grade`,
+    empty or not: an importer, and the calls through it, are bound to nothing.
 
     ``case_ambiguous`` says a target was resolved to a node not spelled as
     typed while another spelling matched (`NodeMatch.case_ambiguous`). The
@@ -580,9 +687,10 @@ def build_answer_block(
         undetectable_absence = empty and bool(
             non_detecting_relations(relation_set, language_set)
         )
+        import_unresolved = "python" in language_set and unresolved_import_touches(g, targets)
         if degraded or unmeasured:
             grade = GRADE_INCONCLUSIVE if empty else GRADE_ADVISORY
-        elif undetectable_absence or case_ambiguous:
+        elif undetectable_absence or case_ambiguous or import_unresolved:
             # Advisory for the pick as well, and for the same reason: the
             # health is good. What is unsupported is that the answer is about
             # the symbol the reader named.
@@ -598,6 +706,10 @@ def build_answer_block(
                 # grade be capped with no caveat to say why.
                 case_ambiguous
                 if e.get("only_when_case_ambiguous")
+                # About the target's file, and decided by the flag alone for
+                # the same reason.
+                else import_unresolved
+                if e.get("only_when_import_unresolved")
                 else relation_set.intersection(e["relations"])
                 and language_set.intersection(e["languages"])
                 # A conditional caveat is emitted only where it applies, so its
