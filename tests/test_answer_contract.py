@@ -355,6 +355,11 @@ def test_registry_initial_entries():
         # spellings. Conditional, so it is on an answer only where that pick
         # was made.
         "target-resolved-to-another-spelling",
+        # Channel rounds 344 and 349, declared 2026-12-04: a Python import of a
+        # name this repository defines that no stated import root reaches.
+        # Conditional: on an answer only where such an import is written in,
+        # or may be of, the target's file.
+        "python-import-unresolved-in-repo",
     }
 
 

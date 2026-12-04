@@ -92,6 +92,7 @@ def build_context(
             total=total,
             empty_meaning="no impacted files or tests reachable through bound edges",
             case_ambiguous=case_ambiguous,
+            targets=start_nodes,
         )
     except Exception:
         block = None
