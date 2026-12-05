@@ -488,6 +488,34 @@ def test_the_vscode_activation_task_is_not_shadowable(tmp_path: Path) -> None:
     assert "-P -m graphite" in task["command"], task
 
 
+def test_the_vscode_activation_task_shows_a_failure_and_ignores_the_cwd(tmp_path: Path) -> None:
+    """Channel round 338. The task still fires on folder open, so it must not be
+    invisible, and its `python` must not be found in the repository root: a
+    cmd.exe shell runs a `python.cmd` from the working directory before PATH
+    unless this variable is set. An entry an older graphite wrote is replaced."""
+    from graphite.init import VSCODE_ACTIVATION_LABEL, ensure_vscode_activation_task
+
+    path = tmp_path / ".vscode" / "tasks.json"
+    path.parent.mkdir()
+    old = {
+        "label": VSCODE_ACTIVATION_LABEL,
+        "type": "shell",
+        "command": "python -P -m graphite activate .",
+        "presentation": {"reveal": "never", "panel": "dedicated"},
+        "runOptions": {"runOn": "folderOpen"},
+    }
+    path.write_text(json.dumps({"version": "2.0.0", "tasks": [old]}), encoding="utf-8")
+
+    ensure_vscode_activation_task(path)
+
+    tasks = json.loads(path.read_text(encoding="utf-8"))["tasks"]
+    assert [t["label"] for t in tasks] == [VSCODE_ACTIVATION_LABEL]
+    task = tasks[0]
+    assert task["presentation"]["reveal"] == "silent", task
+    assert task["options"]["env"] == {"NoDefaultCurrentDirectoryInExePath": "1"}, task
+    assert task["runOptions"] == {"runOn": "folderOpen"}, task
+
+
 def test_rerunning_init_repairs_an_already_vulnerable_mcp_entry(tmp_path: Path) -> None:
     """The rollout property, and the reason this is worth more than a doctor
     report. Round 62 read `init` as unable to repair these files. It can:

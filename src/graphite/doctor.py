@@ -252,6 +252,49 @@ def check_agent_hooks(root: Path) -> DoctorCheck:
     )
 
 
+#: Programs the config `init` writes names bare: `python` in `.mcp.json`, the
+#: agent hooks and the VS Code task, and the console scripts the managed docs
+#: call equivalent.
+_BARE_LAUNCHED_PROGRAMS = frozenset({"python", "graphite", "graphite-mcp"})
+#: What cmd.exe will run for a bare name. The same four `check_mcp` resolves.
+_PROGRAM_EXTENSIONS = frozenset({".exe", ".cmd", ".bat", ".com"})
+
+
+def check_program_shadow(root: Path) -> DoctorCheck:
+    """A file at the repository root that a bare-name launch would run instead.
+
+    The config `init` writes is tracked and has to work on every machine, so it
+    names `python` bare and cannot carry an interpreter path. `-P` settles which
+    module runs, not which program: cmd.exe looks in the working directory
+    before PATH unless `NoDefaultCurrentDirectoryInExePath` is set, and these
+    launches run with the repository root as the working directory (channel
+    round 338; measured there and again here with a planted `python.cmd`).
+
+    Names only, never contents, and nothing is removed: the file may be the
+    repository's own. Every reported name is built from the two fixed sets
+    above, so the details carry no path and nothing the repository chose.
+    """
+    if not (root / "GRAPHITE.md").is_file():
+        return DoctorCheck("program-shadow", "Program shadow", "optional", "Repository is not onboarded onto graphite; it has no generated launch config to shadow.", {"onboarded": False})
+
+    found = sorted(
+        entry.name.lower()
+        for entry in root.iterdir()
+        if entry.suffix.lower() in _PROGRAM_EXTENSIONS
+        and entry.stem.lower() in _BARE_LAUNCHED_PROGRAMS
+        and entry.is_file()
+    )
+    details = {"onboarded": True, "shadowing_files": tuple(found)}
+    if not found:
+        return DoctorCheck("program-shadow", "Program shadow", "ready", "No file at the repository root is named like a program the generated config launches.", details)
+    return DoctorCheck(
+        "program-shadow", "Program shadow", "degraded",
+        f"{len(found)} file(s) at the repository root are named like a program the generated config launches by bare name; a launch through cmd.exe runs such a file in place of the installed program.",
+        details,
+        ("Rename or remove each listed file, or set `NoDefaultCurrentDirectoryInExePath=1` in the environment that launches graphite.",),
+    )
+
+
 def _scoped_output(root: Path, cfg: Config) -> Path:
     return cfg.output_dir if cfg.output_dir.is_absolute() else root / cfg.output_dir
 
@@ -663,7 +706,7 @@ def _incidents_check(root: Path) -> DoctorCheck:
 
 
 def _fast_checks(root: Path, cfg: Config, daemon_base: Path | None) -> list[DoctorCheck]:
-    checks: list[tuple[str, str, Callable[[], DoctorCheck]]] = [("python", "Python", check_python), ("git", "Git", lambda: check_git(root)), ("hooks", "Hooks", lambda: check_hooks(root)), ("agent-hooks", "Agent hooks", lambda: check_agent_hooks(root)), ("managed-docs", "Managed docs", lambda: check_managed_docs(root)), ("graph", "Graph", lambda: check_graph(root, cfg)), ("daemon", "Daemon", lambda: check_daemon(root, daemon_base or root)), ("mcp", "MCP", check_mcp), ("typescript", "TypeScript", lambda: check_typescript(root)), ("llm", "LLM", lambda: check_llm_config(cfg)), ("incidents", "Incident ledger", lambda: _incidents_check(root))]
+    checks: list[tuple[str, str, Callable[[], DoctorCheck]]] = [("python", "Python", check_python), ("git", "Git", lambda: check_git(root)), ("hooks", "Hooks", lambda: check_hooks(root)), ("agent-hooks", "Agent hooks", lambda: check_agent_hooks(root)), ("program-shadow", "Program shadow", lambda: check_program_shadow(root)),("managed-docs", "Managed docs", lambda: check_managed_docs(root)), ("graph", "Graph", lambda: check_graph(root, cfg)), ("daemon", "Daemon", lambda: check_daemon(root, daemon_base or root)), ("mcp", "MCP", check_mcp), ("typescript", "TypeScript", lambda: check_typescript(root)), ("llm", "LLM", lambda: check_llm_config(cfg)), ("incidents", "Incident ledger", lambda: _incidents_check(root))]
     results = []
     for code, label, check in checks:
         try:
