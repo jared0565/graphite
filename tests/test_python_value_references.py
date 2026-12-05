@@ -273,6 +273,32 @@ def test_an_imported_class_or_a_missing_name_is_dropped_with_no_node(tmp_path: P
     assert not any("missing" in n for n in g.nodes)
 
 
+#: Django's `libgeos.py`: the module keeps the name, and gives it another value.
+_REBOUND = (
+    "def wrap(f):\n    return f\n\n"
+    "def notice(fmt):\n    return fmt\n\n"
+    "notice = wrap(notice)\n\n"
+    "def plain(fmt):\n    return fmt\n"
+)
+
+
+def test_a_name_its_module_binds_again_is_not_referenced_through_an_import(tmp_path: Path) -> None:
+    # In `lib` itself `notice` is a value, bound twice. An importer gets that
+    # value, whatever it is, and not the function the `def` made.
+    _write(tmp_path / "app" / "__init__.py", "")
+    _write(tmp_path / "app" / "lib.py", _REBOUND)
+    _write(
+        tmp_path / "app" / "user.py",
+        "from app import lib\nfrom app.lib import notice, plain\n\n"
+        "def use(register):\n"
+        "    register(notice)\n    register(lib.notice)\n    register(plain)\n",
+    )
+    result = _extract(tmp_path)
+    assert _references(result) == {("use", "plain")}
+    # The mark the extractor leaves for the post-pass does not reach the graph.
+    assert not any("_rebound" in n for n in result.nodes)
+
+
 # --- the post-pass, alone ------------------------------------------------------
 
 def _node(node_id: str, kind: str, **extra: object) -> dict[str, object]:

@@ -1734,6 +1734,11 @@ def _extract_python(file_id: str, rel_path: str, source: bytes, tree: Any, sourc
                 extra: dict[str, Any] = {"qualname": qualname}
                 if parent_id in class_ids:
                     extra["is_method"] = True
+                elif module_level and resolve(table.module, name).kind != "def":
+                    # The module binds the name again (`f = wrap(f)`): whoever
+                    # imports it gets that value, not this function. For the
+                    # value-reference post-pass, which takes the mark off again.
+                    extra["_rebound"] = True
                 result.nodes.append(_node(did, "function", name, rel_path, _line(node), extra))
                 if parent_id:
                     result.edges.append(_edge(parent_id, did, "contains", rel_path, _line(node)))
@@ -3178,10 +3183,19 @@ def _merge(results: list[ExtractionResult]) -> ExtractionResult:
     # a class, a method, or a name its module does not define. An edge to any
     # of those would list a caller that is none, or invent a node. A value
     # use that is dropped leaves nothing: references are not in the health
-    # ratio, so there is no denominator to keep it in.
+    # ratio, so there is no denominator to keep it in. Nor is one kept to a
+    # function whose module binds its name again: inside that module the
+    # resolver already reads the name as a value, and an importer of it gets
+    # the same value.
     functions = {
-        n.get("id") for n in all_nodes if n.get("kind") == "function" and not n.get("is_method")
+        n.get("id") for n in all_nodes
+        if n.get("kind") == "function" and not n.get("is_method") and not n.get("_rebound")
     }
+    # Taken off a copy: an extraction read again from the cache keeps its mark.
+    all_nodes = [
+        {k: v for k, v in n.items() if k != "_rebound"} if "_rebound" in n else n
+        for n in all_nodes
+    ]
     all_edges = [
         e for e in all_edges
         if e.get("confidence") != PY_VALUE_REFERENCE or e.get("target") in functions
