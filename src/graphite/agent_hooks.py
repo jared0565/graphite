@@ -29,7 +29,7 @@ from .query import _CALL_RELATIONS
 SESSION_CONTRACT = (
     "graphite-first: this repo uses a shared code graph. For cross-file questions "
     "(who-calls / who-reads / where-defined / data-flow / blast-radius / structure), run "
-    'python -m graphite context <file> | impact <file> | query "..." | search "..." BEFORE '
+    'python -P -m graphite context <file> | impact <file> | query "..." | search "..." BEFORE '
     "grep/glob exploration; manual search is for literal text and filename lookups. Fall "
     "back only when a graph answer proved insufficient, and say so. See GRAPHITE.md."
 )
@@ -150,21 +150,21 @@ def handle_session_start(payload: dict[str, Any]) -> dict[str, Any] | None:
             state, reason = _freshness_within_budget(root)
             if state == "stale":
                 cause = f" ({reason})" if reason else ""
-                status = f"Graph status: STALE{cause} - run `python -m graphite build .` before relying on graph answers."
+                status = f"Graph status: STALE{cause} - run `python -P -m graphite build .` before relying on graph answers."
             elif state == "fresh":
                 status = "Graph status: fresh."
             elif state == "timeout":
                 status = (
                     f"Graph status: unknown (freshness check did not finish in {_FRESHNESS_BUDGET_SECONDS}s) "
-                    "- verify with `python -m graphite check .`."
+                    "- verify with `python -P -m graphite check .`."
                 )
             else:
                 status = (
                     "Graph status: unknown (check ran, could not determine) "
-                    "- verify with `python -m graphite check .`."
+                    "- verify with `python -P -m graphite check .`."
                 )
         else:
-            status = "Graph status: missing - run `python -m graphite build .` to create it."
+            status = "Graph status: missing - run `python -P -m graphite build .` to create it."
         return {
             "hookSpecificOutput": {
                 "hookEventName": "SessionStart",
@@ -177,7 +177,7 @@ def handle_session_start(payload: dict[str, Any]) -> dict[str, Any] | None:
 
 PRE_TOOL_REMINDER = (
     "graph-first: this repo's graphite graph answers relationship questions. For who-calls / "
-    "who-reads / data-flow / blast-radius / where-defined questions, use python -m graphite "
+    "who-reads / data-flow / blast-radius / where-defined questions, use python -P -m graphite "
     'context <file> | impact <file> | query "..." instead of grepping or globbing across '
     "files. Literal text and filename searches are fine. Falling back after an insufficient "
     "graph answer is allowed - say so when you do."
@@ -1500,8 +1500,8 @@ def _denial_for(root: Path, searches: list[_Search]) -> str | None:
         return (
             f"graphite-first (strict): '{token}' is a symbol in this repo's code graph "
             f"({node_id}). Use the graph instead of cross-file grep: "
-            f'python -m graphite query "callers {token}" | python -m graphite query "calls {token}" | '
-            f'python -m graphite search "{token}" | python -m graphite context <file>. '
+            f'python -P -m graphite query "callers {token}" | python -P -m graphite query "calls {token}" | '
+            f'python -P -m graphite search "{token}" | python -P -m graphite context <file>. '
             "Literal-text searches scoped to a single, literally written file path are "
             "always allowed. A path held in a variable cannot be checked here: write "
             "the path out, or use the Grep tool with a path."

@@ -40,8 +40,8 @@ def test_doctrine_routes_agents_to_answer_grade() -> None:
     assert "graphite check ." in init_mod.GRAPHITE_DOC
 
 
-def test_doc_version_is_15() -> None:
-    assert init_mod.DOC_VERSION == 15
+def test_doc_version_is_16() -> None:
+    assert init_mod.DOC_VERSION == 16
 
 
 CONSUMER_TEMPLATES = ("GRAPHITE_DOC", "SHARED_POINTER", "CURSOR_POINTER")
@@ -85,7 +85,7 @@ def test_doctrine_routes_agents_to_the_channel_broker(tmp_path: Path) -> None:
     doc = init_mod.GRAPHITE_DOC
     assert "graphite_channel_inbox" in doc
     assert "graphite_channel_post" in doc
-    assert "python -m graphite channel report" in doc
+    assert "python -P -m graphite channel report" in doc
 
     repo = tmp_path / "repo"
     repo.mkdir()

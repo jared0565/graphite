@@ -28,7 +28,7 @@ def test_session_start_missing_graph_reports_missing(tmp_path: Path) -> None:
     assert out["hookSpecificOutput"]["hookEventName"] == "SessionStart"
     assert "graphite-first" in ctx
     assert "missing" in ctx
-    assert "python -m graphite build ." in ctx
+    assert "python -P -m graphite build ." in ctx
 
 
 def test_session_start_stale_graph_warns(tmp_path: Path) -> None:
@@ -469,7 +469,7 @@ def test_session_start_stale_without_a_reason_still_reports_stale(tmp_path: Path
     ctx = handle_session_start(_payload(tmp_path))["hookSpecificOutput"]["additionalContext"]
 
     assert "STALE" in ctx
-    assert "python -m graphite build ." in ctx
+    assert "python -P -m graphite build ." in ctx
 
 
 # --------------------------------------------------------------- bash route --
@@ -2385,6 +2385,7 @@ _COMMIT_WITH_A_HEREDOC = (
         pytest.param("# grep -rn dependents src/\nls", id="a-comment-line"),
         pytest.param('python -m graphite query "callers dependents" |\n  grep dependents', id="pipe-over-a-newline"),
         pytest.param('python -m graphite query "callers dependents" | grep dependents', id="pipe"),
+        pytest.param('python -P -m graphite query "callers dependents" | grep dependents', id="pipe-hardened-launch"),
         pytest.param('python -m graphite query "callers dependents" |& grep dependents', id="pipe-with-stderr"),
         pytest.param("ls src | xargs wc -l", id="xargs-not-a-search"),
         pytest.param("command -v grep", id="command-v"),
