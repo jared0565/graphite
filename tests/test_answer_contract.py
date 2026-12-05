@@ -67,6 +67,24 @@ def test_grade_decision_when_all_cells_healthy():
     assert "empty_meaning" not in block
 
 
+def test_a_ratio_exactly_at_the_threshold_is_healthy():
+    g = _graph_ratio(".py", 4, 1)  # python calls 0.8, the threshold itself
+    block = build_answer_block(g, relations=("calls",), languages=["python"], total=5)
+    assert block["health"]["calls"]["python"]["ratio"] == 0.8
+    assert block["health"]["calls"]["python"]["healthy"] is True
+    assert block["grade"] == GRADE_DECISION
+
+
+def test_a_counting_verb_given_no_count_discloses_rather_than_reporting_none():
+    g = _graph_ratio(".py", 9, 1)
+    block = build_answer_block(
+        g, relations=("calls",), languages=["python"], total=5,
+        counts_value_references=True,
+    )
+    assert block["value_references"] is None
+    assert "python-value-reference" in _caveat_codes(block)
+
+
 def test_grade_advisory_when_degraded_and_nonempty():
     g = _graph_ratio(".ts", 1, 9)  # typescript calls 0.1 < 0.8
     block = build_answer_block(g, relations=("calls",), languages=["typescript"], total=3)

@@ -651,13 +651,13 @@ def build_answer_block(
     case_ambiguous: bool = False,
     targets: Iterable[str | None] = (),
     counts_value_references: bool = False,
-    value_references: int | None = 0,
+    value_references: int | None = None,
 ) -> dict[str, Any] | None:
     """The `answer` block for one graph answer, or None (fail-open).
 
     ``counts_value_references`` says the verb lists call/reference rows, and
     ``value_references`` how many of them are Python value references: None
-    where the count could not be taken. The block then carries the count, and
+    where the count could not be taken or was not given. The block then carries the count, and
     the `python-value-reference` caveat where it is not 0. Not counted is
     disclosed like a positive count, since saying nothing would read as none.
 
