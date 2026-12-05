@@ -489,7 +489,14 @@ def ensure_vscode_activation_task(path: Path) -> dict[str, Any]:
             # Nobody has to invoke anything -- opening the folder in VS Code,
             # Cursor or Antigravity executes a planted `graphite.py`.
             "command": "python -P -m graphite activate .",
-            "presentation": {"reveal": "never", "panel": "dedicated"},
+            # `-P` settles which module runs, not which program. A cmd.exe
+            # shell runs a `python.cmd` from the working directory -- the
+            # repository root -- before PATH, unless this variable is set
+            # (channel round 338; measured with a planted `python.cmd`).
+            "options": {"env": {"NoDefaultCurrentDirectoryInExePath": "1"}},
+            # `silent`, not `never`: a task that fires by itself must not also
+            # fail unseen. The panel appears when the command exits non-zero.
+            "presentation": {"reveal": "silent", "panel": "dedicated"},
             "runOptions": {"runOn": "folderOpen"},
         }
     )
