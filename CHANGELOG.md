@@ -13,6 +13,147 @@ machine-checkable identity; the version is for humans.
 
 [Keep a Changelog]: https://keepachangelog.com/en/1.1.0/
 
+## [1.10.0] — 2026-12-05
+
+A minor release: two new kinds of edge, three new conditional caveats, one
+new `doctor` check and added fields, plus fixes. No command, option, exit
+code or entry point is removed or renamed, and every field a JSON output had
+is still there (`docs/compatibility.md`: additions are minors). Two things
+to know before upgrading:
+
+- Graphs are re-extracted on the first build, and answers change: `callers`,
+  `calls` and `impact` list more than they did, and some answers that graded
+  `decision_grade` now grade `advisory`, where the graph can show that the
+  old grade was not earned.
+- The managed-doc template is at `DOC_VERSION` 16. A repository's managed
+  files are rewritten on its next `graphite init`.
+
+### Added
+
+**A Python function passed as a value is an edge.** A function used as a
+value made no edge: `functools.partial(generate, p)`,
+`threading.Timer(5, watchdog)`, `_run(cmd_x, repo)`. `callers` listed the
+direct calls alone, and a non-empty list at `decision_grade` read as
+complete. A bare name, or `module.name` on an imported module of the
+repository, in a value position is now a `references` edge tagged
+`PY_VALUE_REFERENCE`. Value positions are an argument, an assignment, a
+return or yield, a container element, a default, a lambda or comprehension
+body, an arm of a conditional and an operand of `and`/`or`. The name is
+bound in the scope it is evaluated in, by the resolver a call of the same
+spelling goes through, so a function-local import resolves. A parameter, a
+local value, a name bound twice, an external import and a builtin make no
+edge, and neither does a module-level function whose own module binds its
+name again (`f = wrap(f)`). An edge is kept only where it ends at a function
+that is not a method. References are not part of the resolution-health
+ratio.
+
+Each row of `callers` and `calls` now carries `via`, and a Python answer
+carries `value_references`, a count. The conditional caveat
+`python-value-reference` is present where that count is not 0 or could not
+be taken. It is a disclosure and does not lower the grade. Still not
+modelled: decorators, `self.method` passed as a value, and per-row `sites`;
+the `python-callback-registration` caveat stays.
+
+**An HTML page is linked to the scripts and stylesheets it loads by tag.**
+`<script src>` and `<link rel="stylesheet" href>` made no edge. In a site of
+static pages those tags are the only place "which pages load this file" is
+written, so `impact` on a browser script answered "none found". A tag that
+names exactly one file of the repository is now an `imports` edge from the
+page to that file. A relative path is read from the page's folder. A
+root-absolute path (`/app.js`) is tried against every folder the page sits
+under and bound only when exactly one holds it: nothing in a page says which
+folder is the site root, and where two folders answer, no edge is made.
+Another origin, a template expression and a path above the repository make
+nothing.
+
+A local-looking reference that names no single file makes no edge. The page
+keeps the path's last segment (`unresolved_assets` on its node in
+`graph.json`), and an answer about a file of that name is capped at
+`advisory` with the new conditional caveat `html-asset-reference-unresolved`.
+Two limits: an answer whose target is itself an HTML or CSS file has no
+graded block, so the caveat cannot appear on it; and pages built by a
+template or a bundler are not read.
+
+**`doctor` reports a program-named file at the repository root** (check
+`program-shadow`). `.mcp.json` and the agent hooks name `python` bare,
+because a tracked file must work on every machine. On Windows a `cmd.exe`
+shell runs a `python.cmd` from the working directory before `PATH`. The
+check lists any file at the root of a repository graphite is set up in that
+is named `python`, `graphite` or `graphite-mcp` with a `.exe`, `.cmd`,
+`.bat` or `.com` extension. It reads names only and removes nothing.
+
+**`scripts/pyvalueoracle.py`**, an oracle that grades the graph's Python
+`references` edges against CPython's own scoping (`symtable` and `ast`).
+Every pair is scored, none sampled. On this release's tree: 577 pairs held,
+567 expected, 567 true, 0 false, 0 missed, and the 10 not expected all reach
+their function through a re-export. The control, a deliberately wrong
+binding run through the same oracle, reports 468 false and 171 missed. It is
+a maintainer's tool in the source distribution, not part of the wheel. Run
+on a copy of the script without `pyscopeoracle.py` beside it, it names the
+missing file.
+
+### Fixed
+
+**A Python import that failed to bind is no longer counted as external.**
+An absolute import was looked up under the repository root and `src/` only.
+Anything else was tagged `EXTERNAL_IMPORT`, and calls through it
+`EXTERNAL_CALL`, so both left the resolution-health denominator: the ratio
+rose where binding had failed, and an empty imported-by or a short `callers`
+answer graded `decision_grade` while false.
+
+- Imports now bind through the roots a repository states: the directory of
+  a nested `pyproject.toml`, `setup.py` or `setup.cfg` and its `src/`, and
+  each entry of pytest's `pythonpath` (`pytest.ini`, `pyproject.toml`,
+  `tox.ini`, `setup.cfg`). A root applies to importers under its scope,
+  nearest first.
+- An import no stated root reaches, of a name a module or package of the
+  repository answers to, is unresolved: a counted miss, and a call through
+  it is neither external nor bound by name. Its edge carries the name as
+  written (`unresolved_module`, an added field in `graph.json`). A
+  standard-library name stays external.
+- An answer about a file such an import is written in, or may be of, is
+  capped at `advisory` with the new conditional caveat
+  `python-import-unresolved-in-repo`. One miss among a thousand imports does
+  not move a ratio, so the ratio cannot guard that answer.
+
+**The MCP server reports graphite's version.** It was built with no version,
+so the SDK filled `serverInfo.version` with its own, and a client was told
+it was talking to a graphite numbered like the SDK.
+
+**The generated VS Code task shows a failure and ignores the working
+directory.** The task `init` writes runs by itself on folder open. It was
+written with `reveal: never`, so a failure was never shown, and it names
+`python` bare. It now reveals its panel when the command fails, and sets
+`NoDefaultCurrentDirectoryInExePath` in its own environment, with which
+`cmd.exe` no longer runs a `python.cmd` from the repository root: measured
+with a planted file, which ran without the variable and did not with it.
+That VS Code hands the variable to the shell it starts is its documented
+behaviour and was not measured. It still runs on folder open. `init`
+replaces its own entry on every run, so an existing task is repaired by the
+next `init`.
+
+**Every launch written into text for an agent carries `-P`.** The generated
+launches (`.mcp.json`, the agent hooks, the git trampolines) already passed
+`-P`; the text handed to agents did not. `python -P -m graphite` is now what
+the `GRAPHITE.md` template, the agents section `bootstrap` writes, the
+session-start contract and its graph-status lines, the remind-mode context
+and the strict denial's redirect all say. The template says what the flag is
+for. This is the `DOC_VERSION` 16 change.
+
+**The strict hook's denial of a variable path says what to do.** A
+single-file search whose path is held in a shell variable is denied, because
+the hook cannot expand it, and the message ended "searches scoped to a
+single file path are always allowed", which is what the reader had just
+done. It now says to write the path literally or to use the Grep tool with a
+path. What is denied and allowed is unchanged.
+
+**`graphite init --help` names strict as the default hook mode.** `init`
+writes strict hook wiring unless `--remind` is given; the help still called
+remind the default.
+
+**A cell at exactly the health threshold is healthy.** The boundary (0.8) is
+now pinned by a test; the behaviour is unchanged.
+
 ## [1.9.4] — 2026-11-08
 
 A patch release: one fix, and no change to any command, option, exit code,
