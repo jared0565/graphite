@@ -445,8 +445,8 @@ Initialize Graphite instructions for AI coding platforms
 | `--list-platforms` | Print supported platform keys and exit |
 | `--json` | Emit machine-readable JSON |
 | `--adopt` | Bring legacy unversioned instruction docs under management by appending the managed block; existing content is preserved, never overwritten |
-| `--strict` | Write strict-mode graphite-first hook wiring (denies provable relationship greps) |
-| `--remind` | Write remind-mode hook wiring (non-blocking reminders; default for first-time wiring) |
+| `--strict` | Write strict-mode graphite-first hook wiring (denies provable relationship greps on a healthy graph); the default |
+| `--remind` | Write remind-mode hook wiring (non-blocking reminders) in place of strict |
 | `--no-agent-hooks` | Skip Claude Code hook wiring in .claude/settings.json |
 | `--no-hooks` | Skip git hook installation (post-commit/post-merge/post-rewrite trampolines) |
 

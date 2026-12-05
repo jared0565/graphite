@@ -546,3 +546,15 @@ def test_init_repo_probe_launches_git_by_an_absolute_path_outside_the_repo(
 
     assert init_module._is_git_repo(repo) is True
     assert [Path(argv[0]) for argv in seen] == [real.resolve()]
+
+
+def test_init_help_names_strict_as_the_default_and_remind_as_the_opt_out(capsys):
+    """`init` writes strict wiring unless `--remind` is given; the help must say so."""
+    with pytest.raises(SystemExit):
+        main(["init", "--help"])
+    text = " ".join(capsys.readouterr().out.split())
+    strict_at, remind_at = text.rindex("--strict "), text.rindex("--remind ")
+    strict_help = text[strict_at:remind_at]
+    remind_help = text[remind_at:text.index("--no-agent-hooks", remind_at)]
+    assert "the default" in strict_help
+    assert "default" not in remind_help
