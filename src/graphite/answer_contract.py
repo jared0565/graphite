@@ -40,6 +40,39 @@ UNRESOLVED_IMPORT_REASON = (
 )
 
 
+UNRESOLVED_ASSET_CODE = "html-asset-reference-unresolved"
+
+#: Why an empty answer under that caveat is not proof.
+UNRESOLVED_ASSET_REASON = (
+    "an HTML page names a script or stylesheet of this file's name by a path "
+    "that is bound to no single file"
+)
+
+
+def unresolved_asset_touches(g: nx.DiGraph, targets: Iterable[str | None]) -> bool:
+    """Does an HTML page load, by a path bound to no file, something named like a target's file?
+
+    A `<script src>` or stylesheet `<link href>` that could be local but names
+    no single file makes no edge; the page's node keeps the path's last segment
+    (`unresolved_assets`). The name is all that is known of what the tag meant,
+    so a target file of that name may be what the page loads.
+    """
+    names = set()
+    for target in targets:
+        if target is None or target not in g:
+            continue
+        source_file = g.nodes[target].get("source_file")
+        if isinstance(source_file, str) and source_file:
+            names.add(PurePosixPath(source_file).name)
+    if not names:
+        return False
+    for _node, data in g.nodes(data=True):
+        unresolved = data.get("unresolved_assets")
+        if isinstance(unresolved, (list, tuple)) and names.intersection(unresolved):
+            return True
+    return False
+
+
 def _module_runs(source_file: str) -> set[str]:
     """Every dotted name `source_file`, or a package above it, could be imported as.
 
@@ -125,6 +158,32 @@ CAVEAT_REGISTRY: tuple[dict[str, Any], ...] = (
         # emits it on the flag alone, as it does the entry below, so the grade
         # is never capped with no caveat to say why.
         "only_when_import_unresolved": True,
+    },
+    {
+        "code": UNRESOLVED_ASSET_CODE,
+        "relations": ("calls", "imports"),
+        "languages": ("python", "typescript", "javascript", "go", "rust"),
+        "summary": (
+            "an HTML page loads a script or stylesheet with this file's name by a path "
+            "that names no single file of the repository (a root-absolute path more than "
+            "one folder answers to, or a file that is not where the path says), so that "
+            "page is not linked to this file and may be missing from this answer -- "
+            "confirm with grep for the file name in the HTML"
+        ),
+        "since": "2026-12-05",
+        # Channel round 355. `<script src>` and `<link rel="stylesheet" href>`
+        # made no edge, so `impact` on a browser script answered "none found"
+        # with limits that named require() and dynamic import only. A tag that
+        # names exactly one file is now an `imports` edge from the page.
+        #
+        # What is left is a tag that names none or several. It makes no edge
+        # and is in no ratio, so the ratio cannot guard the answer: the page
+        # keeps the path's last segment and this entry reads it.
+        #
+        # CONDITIONAL, and exact rather than a census: emitted only where a
+        # target's own file name is one a page failed to bind. About the
+        # target's file, so `build_answer_block` emits it on the flag alone.
+        "only_when_asset_unresolved": True,
     },
     {
         "code": CASE_AMBIGUOUS_CODE,
@@ -594,6 +653,13 @@ def has_unresolved_import(block: dict[str, Any] | None) -> bool:
     return any(c.get("code") == UNRESOLVED_IMPORT_CODE for c in block.get("caveats") or ())
 
 
+def has_unresolved_asset(block: dict[str, Any] | None) -> bool:
+    """True when the answer is about a file an unbound HTML script or stylesheet tag may name."""
+    if not block:
+        return False
+    return any(c.get("code") == UNRESOLVED_ASSET_CODE for c in block.get("caveats") or ())
+
+
 def empty_marker(block: dict[str, Any] | None) -> str:
     """Empty-listing text for an answer surface, scoped to the answer's grade.
 
@@ -619,6 +685,8 @@ def empty_marker(block: dict[str, Any] | None) -> str:
         # The pick leads: an answer for another symbol is the likelier cause of
         # "none", and it is the only cause where the relation has no
         # non-detection class (`imported-by` on Python).
+        if has_unresolved_asset(block):
+            reasons.insert(0, UNRESOLVED_ASSET_REASON)
         if has_unresolved_import(block):
             reasons.insert(0, UNRESOLVED_IMPORT_REASON)
         if is_case_ambiguous(block):
@@ -723,13 +791,15 @@ def build_answer_block(
         undetectable_absence = empty and bool(
             non_detecting_relations(relation_set, language_set)
         )
+        targets = list(targets)
         import_unresolved = "python" in language_set and unresolved_import_touches(g, targets)
+        asset_unresolved = unresolved_asset_touches(g, targets)
         has_value_references = (
             counts_value_references and "python" in language_set and value_references != 0
         )
         if degraded or unmeasured:
             grade = GRADE_INCONCLUSIVE if empty else GRADE_ADVISORY
-        elif undetectable_absence or case_ambiguous or import_unresolved:
+        elif undetectable_absence or case_ambiguous or import_unresolved or asset_unresolved:
             # Advisory for the pick as well, and for the same reason: the
             # health is good. What is unsupported is that the answer is about
             # the symbol the reader named.
@@ -749,6 +819,8 @@ def build_answer_block(
                 # the same reason.
                 else import_unresolved
                 if e.get("only_when_import_unresolved")
+                else asset_unresolved
+                if e.get("only_when_asset_unresolved")
                 else has_value_references
                 if e.get("only_when_value_reference")
                 else relation_set.intersection(e["relations"])
