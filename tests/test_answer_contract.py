@@ -382,6 +382,11 @@ def test_registry_initial_entries():
         # as a value is now a row of the answer. Conditional, and a disclosure
         # (the rows are correct): on an answer only where it holds such a row.
         "python-value-reference",
+        # Channel round 355, declared 2026-12-05: an HTML script or stylesheet
+        # tag that names exactly one file is now an edge. Conditional: on an
+        # answer only where a page names a file of the target's own name by a
+        # path bound to no single file.
+        "html-asset-reference-unresolved",
     }
 
 

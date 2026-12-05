@@ -17,6 +17,7 @@ from ..config import Config
 from ..graph import normalize_id
 from ..ingest import LANGUAGE_BY_EXT, FileEntry
 from ..resolve import MAX_REEXPORT_HOPS, SourceIndex, python_reexports_of, should_keep_call_target
+from .html_assets import asset_references, resolve_asset
 from .pyscope import (
     PyScope,
     Resolution,
@@ -159,7 +160,7 @@ def _call_confidence(
 
 # Languages whose extraction consults the SourceIndex, and whose cached result
 # therefore depends on the repo's file set rather than on file content alone.
-_RESOLVER_LANGUAGES: Final = frozenset({"python", "javascript", "typescript", "tsx", "jsx"})
+_RESOLVER_LANGUAGES: Final = frozenset({"python", "javascript", "typescript", "tsx", "jsx", "html"})
 
 _MAX_ID_LEN = 120
 
@@ -2281,6 +2282,39 @@ def _extract_generic(file_id: str, rel_path: str, source: bytes, language: str) 
     return result
 
 
+def _extract_html(file_id: str, rel_path: str, source: bytes, source_index: SourceIndex | None) -> ExtractionResult:
+    """A page, and an `imports` edge to each script and stylesheet it loads by tag.
+
+    Channel round 355. In a site of static pages these tags are the only place
+    "which pages load this file" is written, and with no edge `impact` on a
+    browser script answered "none found".
+
+    Only a reference that names exactly one file of the repository is an edge.
+    One that could be local but names no single file (a file that is not there,
+    or a root-absolute path two folders answer to) makes none, and its last
+    segment is kept on the page's node as `unresolved_assets`: an answer about a
+    file of that name then says its absence is not proof
+    (`answer_contract.unresolved_asset_touches`). It is not a placeholder edge,
+    so it is in no resolution ratio; the ratio could not carry it anyway.
+    """
+    result = ExtractionResult()
+    unresolved: set[str] = set()
+    targets: set[str] = set()
+    if source_index is not None:
+        for url, line in asset_references(source):
+            target, name = resolve_asset(rel_path, url, source_index.rel_paths)
+            if name is not None:
+                unresolved.add(name)
+            elif target is not None and target != rel_path and target not in targets:
+                targets.add(target)
+                result.edges.append(
+                    _edge(file_id, _file_node_id(target, source_index), "imports", rel_path, line, confidence="EXACT_IMPORT")
+                )
+    extra = {"unresolved_assets": sorted(unresolved)} if unresolved else None
+    result.nodes.append(_node(file_id, "file", Path(rel_path).name, rel_path, extra=extra))
+    return result
+
+
 def extract_file(entry: FileEntry, cfg: Config, cache: Cache | None = None, source_index: SourceIndex | None = None) -> ExtractionResult:
     """Extract nodes and edges from a single file, using cache if available."""
     compiler_resolver_active = bool(
@@ -2357,6 +2391,11 @@ def extract_file(entry: FileEntry, cfg: Config, cache: Cache | None = None, sour
             result = _extract_rust(file_id, rel_path, source, tree, source_index)
         else:
             result = _extract_go(file_id, rel_path, source, tree)
+    elif entry.language == "html":
+        try:
+            result = _extract_html(file_id, rel_path, source, source_index)
+        except Exception as e:
+            return ExtractionResult(error=f"parse_error: {e}")
     else:
         result = _extract_generic(file_id, rel_path, source, entry.language or "unknown")
 
