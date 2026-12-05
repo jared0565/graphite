@@ -51,6 +51,10 @@ def debt_report(*, as_of: date) -> dict[str, Any]:
                 }
             )
             continue
+        if entry.get("kind") == "disclosure":
+            # It describes rows that are correct, not a blind spot: nothing is
+            # owed for it, and counted here it would be open debt forever.
+            continue
         open_items.append(
             {
                 "code": entry["code"],
