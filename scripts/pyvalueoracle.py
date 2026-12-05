@@ -76,12 +76,18 @@ def _scope_oracle() -> Any:
     """`pyscopeoracle`, loaded from beside this file; `scripts/` is not a package."""
     name = "_pyscopeoracle_for_values"
     if name not in sys.modules:
-        spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name("pyscopeoracle.py"))
-        if spec is None or spec.loader is None:
-            raise SystemExit("pyvalueoracle: scripts/pyscopeoracle.py is missing")
+        path = Path(__file__).with_name("pyscopeoracle.py")
+        # A spec for a `.py` path is built whether or not the file exists, so
+        # the file is what gets checked; the loader check only narrows the type.
+        if not path.is_file():
+            raise SystemExit(f"pyvalueoracle: {path.name} is missing from {path.parent}")
+        spec = importlib.util.spec_from_file_location(name, path)
+        loader = getattr(spec, "loader", None)
+        if loader is None:
+            raise SystemExit(f"pyvalueoracle: {path} cannot be loaded")
         module = importlib.util.module_from_spec(spec)
         sys.modules[name] = module
-        spec.loader.exec_module(module)
+        loader.exec_module(module)
     return sys.modules[name]
 
 

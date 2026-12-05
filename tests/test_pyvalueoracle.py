@@ -208,3 +208,18 @@ def test_a_pair_that_ends_at_one_of_twin_definitions_is_neither_expected_nor_fal
     assert truth.twins == {("mod.py:1", "mod.py:3"), ("mod.py:1", "mod.py:6")}
     report = oracle.measure(tmp_path)
     assert (report["fp"], report["fn"], report["held_on_a_twin_definition"]) == (0, 0, 1)
+
+
+def test_a_missing_scope_oracle_is_named_not_a_traceback(tmp_path, monkeypatch):
+    """The oracle alone, without `pyscopeoracle.py` beside it, says which file is missing."""
+    lone = tmp_path / "pyvalueoracle.py"
+    lone.write_bytes(ORACLE_PATH.read_bytes())
+    # The sibling is cached under this name once any test has loaded the oracle.
+    monkeypatch.delitem(sys.modules, "_pyscopeoracle_for_values", raising=False)
+    spec = importlib.util.spec_from_file_location("_pyvalueoracle_lone", lone)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    with pytest.raises(SystemExit) as stopped:
+        spec.loader.exec_module(module)
+    assert "pyscopeoracle.py is missing" in str(stopped.value)
+    assert "_pyscopeoracle_for_values" not in sys.modules
