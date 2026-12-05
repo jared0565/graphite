@@ -73,8 +73,8 @@ def test_graphite_doc_uses_shell_agnostic_invocation(tmp_path: Path) -> None:
     init_project(tmp_path, platforms=["claude"])
     doc = (tmp_path / "GRAPHITE.md").read_text(encoding="utf-8")
 
-    assert "python -m graphite check ." in doc
-    assert "python -m graphite context <target-file>" in doc
+    assert "python -P -m graphite check ." in doc
+    assert "python -P -m graphite context <target-file>" in doc
     # No machine-specific install path may leak into project files. The
     # guard is the SHAPE rather than one literal: the legacy default is
     # gone, and what must never appear is any absolute path at all.
@@ -230,8 +230,8 @@ def test_template_change_requires_doc_version_bump() -> None:
         ).encode("utf-8")
     ).hexdigest()
     assert (init_module.DOC_VERSION, digest) == (
-        15,
-        "af9a330a41c3aa8470293d674d01b57ff8e7bc54bab583481b82bcf4b14d3bc4",
+        16,
+        "c9bc9f7d00b50847d3781f9a73ab2fbc0a60f9b645de929afdc806ab51d7122e",
     ), "template content changed: bump DOC_VERSION and update this pinned digest"
 
 
@@ -359,7 +359,7 @@ def test_v5_templates_state_graphite_first_contract(tmp_path: Path) -> None:
 
     assert "Graphite-first is required" in doc
     assert "| Question shape | Run first |" in doc
-    assert 'python -m graphite query "callers <symbol>"' in doc
+    assert 'python -P -m graphite query "callers <symbol>"' in doc
     assert "say so" in doc  # fallback disclosure rule
     assert "Graphite-first is required" in pointer
     assert "literal text and filename lookups" in pointer
@@ -439,17 +439,17 @@ def test_init_wires_stop_hook(tmp_path: Path) -> None:
     assert commands == ["python -P -m graphite agent-hook stop"]
 
 
-def test_doc_version_is_15_and_template_documents_answer_contract():
+def test_doc_version_is_16_and_template_documents_answer_contract():
     from graphite import init as graphite_init
 
-    assert graphite_init.DOC_VERSION == 15
+    assert graphite_init.DOC_VERSION == 16
     template = graphite_init.GRAPHITE_DOC
     assert "decision_grade" in template
     assert "advisory" in template
     assert "inconclusive" in template
     assert '"inconclusive": true' in template
     assert "caveats" in template
-    assert "python -m graphite incidents list" in template
+    assert "python -P -m graphite incidents list" in template
     assert "recurring incidents belong in a governed round" in template
 
 
