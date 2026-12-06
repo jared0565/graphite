@@ -22,6 +22,19 @@ name: Publish to PyPI
 # Trigger is workflow_dispatch ONLY -- never push, never release. Publication
 # is a deliberate act by a maintainer, and a tag push must not be able to
 # cause one.
+#
+# Three jobs, each holding only the permission its own steps need. Until the
+# split, one job held `id-token: write` and `contents: write` for every step,
+# so the third-party code that runs during `pip install` and the build could
+# mint the PyPI credential or rewrite release assets:
+#   build           contents: read   -- checks out the tag, builds, verifies the
+#                                       digests, keeps dist/ as a run artifact
+#   release-assets  contents: write  -- re-verifies the digests, attaches the two
+#                                       files to the GitHub Release; no checkout,
+#                                       no build, no install
+#   publish         id-token: write  -- re-verifies the digests, uploads to PyPI
+# The digest check runs again in each job that acts on the files, so what
+# crosses between jobs as an artifact is re-proven, not trusted.
 
 on:
   workflow_dispatch:
@@ -53,13 +66,12 @@ env:
   SDIST_SHA256: "2ecd5d495dec9b7197025a67d1463dced00303d59ebce941c8f75aa44452ef09"
 
 jobs:
-  publish:
+  build:
     runs-on: ubuntu-latest
     permissions:
-      # OIDC identity for Trusted Publishing. This is the credential.
-      id-token: write
-      # Attach the built artifacts to the GitHub Release for the tag.
-      contents: write
+      # Read the tag. Nothing else: this job runs third-party install hooks and
+      # the build backend, so it holds no credential worth stealing.
+      contents: read
     steps:
       - name: Refuse to publish a version this workflow has not approved
         env:
@@ -139,6 +151,52 @@ jobs:
           sha256sum -c --strict "$manifest"
           echo "Both artifacts match the approved digests."
 
+      - name: Keep the verified artifacts for the next jobs
+        uses: actions/upload-artifact@v7
+        with:
+          name: approved-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  release-assets:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      # Attach the built artifacts to the GitHub Release for the tag.
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: approved-dist
+          path: dist
+
+      - name: Assert dist/ holds exactly the two expected files
+        run: |
+          set -euo pipefail
+          expected_whl="graphite_code-${APPROVED_VERSION}-py3-none-any.whl"
+          expected_sdist="graphite_code-${APPROVED_VERSION}.tar.gz"
+          actual="$(ls -A dist | sort | tr '\n' ' ')"
+          expected="$(printf '%s\n%s\n' "$expected_whl" "$expected_sdist" | sort | tr '\n' ' ')"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::dist/ contents differ from the expected set."
+            echo "  expected: $expected"
+            echo "  actual:   $actual"
+            exit 1
+          fi
+
+      - name: Verify SHA256 against the approved digests
+        run: |
+          set -euo pipefail
+          manifest="${RUNNER_TEMP}/approved.sha256"
+          {
+            printf '%s  dist/graphite_code-%s-py3-none-any.whl\n' "$WHEEL_SHA256" "$APPROVED_VERSION"
+            printf '%s  dist/graphite_code-%s.tar.gz\n'           "$SDIST_SHA256" "$APPROVED_VERSION"
+          } > "$manifest"
+          cat "$manifest"
+          sha256sum -c --strict "$manifest"
+          echo "Both artifacts match the approved digests."
+
       - name: Attach the artifacts to the GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -159,6 +217,48 @@ jobs:
           gh release upload "$tag" dist/*
           gh release view "$tag" --json assets -q '.assets[] | "\(.name)  \(.digest)"'
 
+  publish:
+    needs: [build, release-assets]
+    runs-on: ubuntu-latest
+    permissions:
+      # OIDC identity for Trusted Publishing. This is the credential, and the
+      # only permission this job holds: no checkout, no install, no build runs
+      # here, only the digest checks and the pinned publish action.
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: approved-dist
+          path: dist
+
+      - name: Assert dist/ holds exactly the two expected files
+        run: |
+          set -euo pipefail
+          expected_whl="graphite_code-${APPROVED_VERSION}-py3-none-any.whl"
+          expected_sdist="graphite_code-${APPROVED_VERSION}.tar.gz"
+          actual="$(ls -A dist | sort | tr '\n' ' ')"
+          expected="$(printf '%s\n%s\n' "$expected_whl" "$expected_sdist" | sort | tr '\n' ' ')"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::dist/ contents differ from the expected set."
+            echo "  expected: $expected"
+            echo "  actual:   $actual"
+            exit 1
+          fi
+
+      - name: Verify SHA256 against the approved digests
+        run: |
+          set -euo pipefail
+          manifest="${RUNNER_TEMP}/approved.sha256"
+          {
+            printf '%s  dist/graphite_code-%s-py3-none-any.whl\n' "$WHEEL_SHA256" "$APPROVED_VERSION"
+            printf '%s  dist/graphite_code-%s.tar.gz\n'           "$SDIST_SHA256" "$APPROVED_VERSION"
+          } > "$manifest"
+          cat "$manifest"
+          # The guard between a wrong artifact and a permanent, unrepeatable
+          # upload, re-run here on the bytes this job is about to send.
+          sha256sum -c --strict "$manifest"
+          echo "Both artifacts match the approved digests."
+
       - name: Publish to PyPI with provenance
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
@@ -168,5 +268,6 @@ jobs:
           skip-existing: false
           print-hash: true
           # True because it is true: the files in dist/ were built by THIS
-          # workflow from THIS tag, and matched the reviewed digests.
+          # workflow run (its `build` job) from THIS tag, and matched the
+          # reviewed digests there and again in this job.
           attestations: true

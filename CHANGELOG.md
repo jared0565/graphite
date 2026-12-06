@@ -13,6 +13,20 @@ machine-checkable identity; the version is for humans.
 
 [Keep a Changelog]: https://keepachangelog.com/en/1.1.0/
 
+## [Unreleased]
+
+### Changed
+
+**The publish workflow holds each credential only where it is used.** One job
+held `id-token: write` (the PyPI Trusted Publishing credential) and
+`contents: write` for every step, including the `pip install` of the build
+tools and the build backend, so code that ran there could mint the upload
+credential or rewrite release assets. `publish.yml` is now three jobs:
+`build` (`contents: read`) builds from the tag, verifies the digests and keeps
+`dist/` as a run artifact; `release-assets` (`contents: write`) and `publish`
+(`id-token: write`) each download it and verify both digests and the file set
+again before acting. Nothing in the shipped package changes.
+
 ## [1.10.0] — 2026-12-06
 
 A minor release: two new kinds of edge, three new conditional caveats, one
