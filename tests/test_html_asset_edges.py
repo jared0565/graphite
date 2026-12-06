@@ -15,7 +15,12 @@ from pathlib import Path
 
 import pytest
 
-from graphite.answer_contract import UNRESOLVED_ASSET_CODE, build_answer_block, empty_marker
+from graphite.answer_contract import (
+    UNRESOLVED_ASSET_CODE,
+    build_answer_block,
+    empty_marker,
+    unresolved_asset_touches,
+)
 from graphite.cache import Cache
 from graphite.config import Config
 from graphite.context import _reverse_impact
@@ -250,6 +255,32 @@ def test_an_answer_about_a_file_an_unresolved_tag_may_name_is_not_decision_grade
     assert block is not None and block["grade"] == "advisory", block
     assert UNRESOLVED_ASSET_CODE in [c["code"] for c in block["caveats"]]
     assert "HTML" in empty_marker(block) and "UNVERIFIED" in empty_marker(block)
+
+
+def _graph_with_an_unresolved_tag(target_source_file: object):
+    import networkx as nx
+
+    g = nx.DiGraph()
+    g.add_node("page", kind="file", source_file="site/page.html", unresolved_assets=["widget.js"])
+    g.add_node("target", kind="file", source_file=target_source_file)
+    return g
+
+
+def test_a_target_the_graph_does_not_hold_is_not_touched() -> None:
+    """A target id absent from the graph names no file, so nothing can load it."""
+    g = _graph_with_an_unresolved_tag("site/widget.js")
+
+    assert unresolved_asset_touches(g, ["absent", None]) is False
+    assert unresolved_asset_touches(g, ["absent", "target"]) is True
+
+
+@pytest.mark.parametrize("source_file", [None, "", 7, ["site/widget.js"]])
+def test_a_target_without_a_file_path_is_not_touched(source_file: object) -> None:
+    """A node read from a hand-edited or damaged graph.json may carry anything
+    as its file; only a non-empty string names one."""
+    g = _graph_with_an_unresolved_tag(source_file)
+
+    assert unresolved_asset_touches(g, ["target"]) is False
 
 
 def test_an_answer_about_any_other_file_carries_no_such_caveat(tmp_path: Path) -> None:
