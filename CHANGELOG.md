@@ -13,6 +13,22 @@ machine-checkable identity; the version is for humans.
 
 [Keep a Changelog]: https://keepachangelog.com/en/1.1.0/
 
+## [Unreleased]
+
+### Added
+
+- **`scripts/round_sweep.py`, a release check that no agent-channel round
+  addressed to graphite is left behind.** Maintainer tooling, run after a
+  deploy (`RELEASING.md`, "Close what the deploy fixed"). A round that is not
+  `done`, `blocked` or withdrawn must name an issue that is still open; it
+  fails when it names none (`unlinked`) or when every issue it names is closed
+  (`issue-closed`). Round 321 was the case: filed as #90, fixed in 1.4.0, #90
+  closed with the round's repro in the evidence, and the round stayed
+  `acknowledged` for seven weeks because nothing wrote its number next to the
+  issue's. `--as-of` replays the channel, issues and commits at a moment; as
+  of the day after 1.4.0's deploy it reports round 321 `unlinked`. Read-only:
+  it records no delivery and no status.
+
 ## [1.10.0] — 2026-12-06
 
 A minor release: two new kinds of edge, three new conditional caveats, one
