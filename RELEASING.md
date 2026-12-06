@@ -449,6 +449,40 @@ deploy is the old one, so the rule holds for the readback either way.
 Prove a rollback path in a throwaway virtual environment before relying on it,
 and prove the return as well. An untested recovery step is not a recovery step.
 
+## Close what the deploy fixed
+
+A behaviour issue closes, and the agent-channel round behind it is marked `done`, only
+after the release is deployed and the fix is measured on the installed wheel. Each needs
+two answers: the fix is present, and the problem it existed for is gone.
+
+Keep the round and the issue linked from the start. When an issue is filed from a round,
+write the issue's number into the round's status reason in the same step. Name both in
+the fix commit's subject: `fix(hooks): ... (#80, channel round 319)`.
+
+Then, from the repository on `main`:
+
+```text
+python -P scripts/round_sweep.py
+```
+
+It must end `RESULT: PASS` (exit 0). Exit 1 names each round addressed to
+`graphite-agent`, from round 301 on, that is not `done`, `blocked` or withdrawn and
+names no open issue:
+
+- `unlinked`: the round names no issue at all;
+- `issue-closed`: every issue it names is closed.
+
+Settle each one: measure and mark it `done`, or file an issue for the work that remains
+and write its number into the round. Exit 2 means an input could not be read; that is
+not a pass.
+
+The check judges a round by whether it names an open issue, not by whether some link
+can be found to excuse it. Round 321 was filed as #90, fixed in 1.4.0, and #90 was
+closed. But no text anywhere put the two numbers together, so the round stayed
+`acknowledged` for seven weeks and a link-following check would have passed it. To see
+the check fail on a checkout or machine where it has not run before, replay that moment:
+`--as-of 2026-10-26T00:00:00Z` must report round 321 `unlinked`.
+
 ## Verify and recover
 
 Verify the remote branch commit and annotated tag object against the release evidence.
