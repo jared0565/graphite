@@ -13,7 +13,7 @@ machine-checkable identity; the version is for humans.
 
 [Keep a Changelog]: https://keepachangelog.com/en/1.1.0/
 
-## [1.10.0] — 2026-12-05
+## [1.10.0] — 2026-12-06
 
 A minor release: two new kinds of edge, three new conditional caveats, one
 new `doctor` check and added fields, plus fixes. No command, option, exit
