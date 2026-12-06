@@ -485,6 +485,68 @@ def test_the_empty_listing_says_why(tmp_path):
     assert "bound to no file" in empty_marker(answer), empty_marker(answer)
 
 
+# --- the guards in unresolved_import_touches, on a graph built by hand -----------
+
+def _graph_with_an_unresolved_import(module: object = "golden", placeholder: bool = True):
+    """`tests/test_it.py` imports `golden`, bound to nothing; `tests/golden.py`
+    is a file that import may name. A graph.json can be hand-edited or
+    damaged, so the edge attribute is a parameter, not assumed a string."""
+    import networkx as nx
+
+    g = nx.DiGraph()
+    g.add_node("importer", kind="file", source_file="tests/test_it.py")
+    g.add_node("target", kind="file", source_file="tests/golden.py")
+    g.add_node("script", kind="file", source_file="tests/golden.js")
+    g.add_node("golden", kind="unknown" if placeholder else "file", source_file="lib/golden.py")
+    g.add_edge(
+        "importer",
+        "golden",
+        relation="imports",
+        source_file="tests/test_it.py",
+        unresolved_module=module,
+    )
+    return g
+
+
+def test_an_import_target_the_graph_does_not_hold_is_not_touched():
+    """An id absent from the graph names no file, so no import can name it."""
+    from graphite.answer_contract import unresolved_import_touches
+
+    g = _graph_with_an_unresolved_import()
+
+    assert unresolved_import_touches(g, ["absent", None]) is False
+    assert unresolved_import_touches(g, ["absent", "target"]) is True
+
+
+def test_a_file_that_is_not_python_is_not_named_by_a_python_import():
+    """`tests/golden.js` has the stem `golden`, but no Python import runs it."""
+    from graphite.answer_contract import unresolved_import_touches
+
+    g = _graph_with_an_unresolved_import()
+
+    assert unresolved_import_touches(g, ["script"]) is False
+
+
+def test_an_edge_bound_to_a_definition_is_not_an_unresolved_import():
+    """The attribute is read only on an edge to a placeholder: an edge that
+    reached a definition of this repository is bound, whatever it carries."""
+    from graphite.answer_contract import unresolved_import_touches
+
+    g = _graph_with_an_unresolved_import(placeholder=False)
+
+    assert unresolved_import_touches(g, ["target"]) is False
+
+
+@pytest.mark.parametrize("module", [None, "", 7, ["golden"]])
+def test_an_unresolved_module_that_is_not_a_name_names_nothing(module):
+    """Only a non-empty string is a module name."""
+    from graphite.answer_contract import unresolved_import_touches
+
+    g = _graph_with_an_unresolved_import(module)
+
+    assert unresolved_import_touches(g, ["target"]) is False
+
+
 def test_the_marker_survives_the_written_graph(tmp_path, monkeypatch):
     """Through `build`, graph.json and a load: the edge attribute is what the
     query reads, so it has to be there after the round trip."""
