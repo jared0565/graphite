@@ -12,12 +12,15 @@ after its own issue had closed.
 from __future__ import annotations
 
 import json
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
 from graphite import channel as ch
+from graphite import programs
+from graphite.programs import require_program
 from scripts import round_sweep as rs
 from scripts.round_sweep import Commit, Event, Issue, RoundRecord, judge
 
@@ -316,6 +319,66 @@ def test_issues_from_json_reads_title_body_and_comments() -> None:
     assert 321 in rs.mentioned_rounds(parsed.text)
     assert parsed.closed == datetime(2026, 10, 25, 15, 44, 23, tzinfo=timezone.utc)
     assert not parsed.open_at(None)
+
+
+# --- the processes it reads ---------------------------------------------------
+
+
+def test_run_returns_stdout_and_raises_on_a_nonzero_exit(tmp_path: Path) -> None:
+    assert rs._run([sys.executable, "-c", "print('ok')"], tmp_path).strip() == "ok"
+    failing = [sys.executable, "-c", "import sys; sys.stderr.write('boom'); sys.exit(3)"]
+    with pytest.raises(RuntimeError, match=r"exited 3: boom"):
+        rs._run(failing, tmp_path)
+
+
+def test_load_commits_reads_each_message_whole_and_links_by_line(tmp_path: Path) -> None:
+    git = str(require_program("git"))
+    repo = tmp_path / "repo"
+    rs._run([git, "init", "-q", "--template=", str(repo)], tmp_path)
+    ident = ["-c", "user.name=Operator", "-c", "user.email=operator@example.com"]
+    rs._run([git, *ident, "commit", "-q", "--allow-empty", "-m", "seed"], repo)
+    message = "fix(hooks): it (#80, channel round 319)\n\nThe CLI still looks elsewhere (#81):\n"
+    rs._run([git, *ident, "commit", "-q", "--allow-empty", "-m", message], repo)
+
+    commits = rs.load_commits(repo)
+    assert [c.message.splitlines()[0] for c in commits] == [message.splitlines()[0], "seed"]
+    assert "(#81):" in commits[0].message
+    assert all(len(c.sha) == 40 and c.at is not None for c in commits)
+
+    issues = {80: issue(80, closed=12), 81: issue(81)}
+    verdict = only(judge([rnd(319, ev("acknowledged", 2))], issues, commits, from_round=1))
+    assert verdict.links == {80: [f"commit {commits[0].sha[:7]}"]}
+    assert verdict.failure == "issue-closed"
+
+
+def _gh_returning(monkeypatch: pytest.MonkeyPatch, count: int) -> None:
+    rows = [{"number": n, "title": "", "body": "", "state": "OPEN"} for n in range(1, count + 1)]
+    monkeypatch.setattr(programs, "require_program", lambda name, exclude=(): Path(name))
+    monkeypatch.setattr(rs, "_run", lambda argv, cwd: json.dumps(rows))
+
+
+def test_load_issues_refuses_a_list_as_long_as_its_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _gh_returning(monkeypatch, rs.ISSUE_LIMIT)
+    with pytest.raises(RuntimeError, match="may be truncated"):
+        rs.load_issues(tmp_path)
+
+
+def test_load_issues_reads_a_list_one_short_of_its_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _gh_returning(monkeypatch, rs.ISSUE_LIMIT - 1)
+    assert len(rs.load_issues(tmp_path)) == rs.ISSUE_LIMIT - 1
+
+
+def test_a_truncated_issue_list_is_exit_2(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    channel = make_channel(tmp_path)
+    _gh_returning(monkeypatch, rs.ISSUE_LIMIT)
+    assert rs.main(["--channel", str(channel), "--repo", str(tmp_path)]) == 2
+    assert "may be truncated" in capsys.readouterr().err
 
 
 # --- the command ----------------------------------------------------------------

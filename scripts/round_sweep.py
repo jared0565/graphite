@@ -41,7 +41,10 @@ Usage::
 
 ``--as-of`` replays the channel, the issues and the commits as they stood at a
 moment, which is how this check is shown able to fail: as of the day after
-1.4.0 was deployed it must report round 321 ``unlinked``.
+1.4.0 was deployed it must report round 321 ``unlinked``. One limit: an issue
+is read by its LAST ``closedAt``, so a replay between an issue's first close
+and its reopening (#70 was closed, reopened, and closed again) reads it as
+open. That errs toward passing a round; the 321 replay does not depend on it.
 
 ``--from-round`` defaults to 301. Rounds before it were correspondence from
 before the channel carried only bug reports and improvements (2026-10-04); many
