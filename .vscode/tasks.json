@@ -5,8 +5,13 @@
       "label": "graphite: activate repo",
       "type": "shell",
       "command": "python -P -m graphite activate .",
+      "options": {
+        "env": {
+          "NoDefaultCurrentDirectoryInExePath": "1"
+        }
+      },
       "presentation": {
-        "reveal": "never",
+        "reveal": "silent",
         "panel": "dedicated"
       },
       "runOptions": {
