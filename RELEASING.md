@@ -348,7 +348,12 @@ From 1.0.0 the workflow BUILDS: it checks out `refs/tags/vVERSION`, asserts
 `scripts/verify_artifact.py`, and stops unless both digests equal `WHEEL_SHA256` and
 `SDIST_SHA256`. Only then does it attach the two files to the GitHub Release for the tag
 (creating the release if absent, refusing to overwrite an existing asset) and publish
-with `attestations: true`. Releasing a new version therefore means, in this order:
+with `attestations: true`. These are three jobs, each holding only the permission its
+own steps need: `build` (`contents: read`) builds and verifies, then keeps `dist/` as a
+run artifact; `release-assets` (`contents: write`) re-verifies and attaches;
+`publish` (`id-token: write`, the Trusted Publishing credential) re-verifies and
+uploads. No job that installs or builds anything can mint the credential. Releasing a
+new version therefore means, in this order:
 
 1. Commit the version bump (`release: prepare vVERSION`) and push `main`; wait for the
    CI run on that commit and read `dist.sha256` from its `artifact` job.
