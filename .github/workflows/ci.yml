@@ -53,8 +53,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -183,7 +183,10 @@ jobs:
       # bump: v4/v5 were built for Node 20, which the runner now force-migrates
       # to Node 24 and will eventually refuse. The bump surfaces as a run
       # annotation long before it becomes a failure -- read them.
-      - uses: actions/checkout@v7
+      # Every action here is pinned to a full commit SHA with its release as a
+      # comment, so a repointed tag cannot change what runs; Dependabot's
+      # github-actions updater proposes the bumps and rewrites both together.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Moved to v7 on 2026-09-04 (dependabot #62). v6 was already Node 24, so
       # this bump is not about the runtime: v7 is the ESM migration, drops the
       # `pip-install` input (never used here; `cache: pip` stays) and retries
@@ -197,7 +200,7 @@ jobs:
       # #29, independent of action versions. PR #62's own run then passed all
       # twelve test legs plus coverage under v7 -- the demonstration the old
       # comment asked for before moving.
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
           cache: pip
@@ -236,7 +239,7 @@ jobs:
         run: python -m pytest -q -rs --timeout=120 --timeout-method=thread --cov --cov-branch --cov-report= -n 6 --dist loadfile --no-loadscope-reorder
       - name: Upload coverage data
         if: matrix.python == '3.12'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-${{ matrix.os }}
           path: .coverage.${{ matrix.os }}
@@ -263,11 +266,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # gitleaks and the pre-push scope want history, not a single commit.
           fetch-depth: 0
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
           cache: pip
@@ -545,7 +548,7 @@ jobs:
           logs=(.aramid/logs/python*.log)
           if [ ${#logs[@]} -gt 0 ]; then cp "${logs[@]}" gate-logs/; fi
           ls -l gate-logs
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: aramid-gate-reports
@@ -568,13 +571,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Install coverage
         run: python -m pip install "coverage[toml]>=7.6"
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: coverage-*
           merge-multiple: true
@@ -616,7 +619,7 @@ jobs:
           python -m coverage report --fail-under="$floor" > floor.txt 2>&1; echo "EXIT=$?" >> floor.txt
           tail -2 floor.txt
           grep -q '^EXIT=0$' floor.txt
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-report
           path: |
@@ -633,8 +636,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Install
@@ -644,7 +647,7 @@ jobs:
         # sys.path, so nothing in repository content can stand in for the
         # installed package the benchmark measures.
         run: python -P benchmarks/build_benchmark.py --files 3000 --out benchmark-metrics.json --wall-budget-s 600
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: benchmark-metrics
           path: benchmark-metrics.json
@@ -671,8 +674,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Build the distribution twice with pinned tools and prove determinism
@@ -690,7 +693,7 @@ jobs:
           echo "both builds byte-identical"
           (cd dist && sha256sum ./* | sed 's#\./##') | tee dist.sha256
       - name: Keep the artifacts and their digests
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist-${{ github.sha }}
           path: |
