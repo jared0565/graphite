@@ -240,6 +240,17 @@ def test_an_issue_closed_at_the_moment_itself_is_closed() -> None:
     assert only(judge(rounds, issues, [], from_round=1, as_of=at(25))).failure == "issue-closed"
 
 
+def test_an_issue_created_at_the_moment_itself_exists() -> None:
+    # The `exists_at` boundary: `created <= as_of`. With `<` the issue filed at
+    # the moment is dropped and the round reads `unlinked` (mutation drain,
+    # ledger 69e33905: the hand-mutant table had only "exists_at: always").
+    rounds = [rnd(5, ev("acknowledged", 2))]
+    issues = {91: issue(91, created=10, text="from round 5")}
+    verdict = only(judge(rounds, issues, [], from_round=1, as_of=at(10)))
+    assert verdict.open_issues == [91]
+    assert verdict.failure is None
+
+
 def test_as_of_drops_issues_commits_and_reasons_that_did_not_exist_yet() -> None:
     rounds = [rnd(5, ev("acknowledged", 2), ev("acknowledged", 20, reason="filed as #90"))]
     issues = {91: issue(91, created=21, text="from round 5")}
@@ -251,6 +262,30 @@ def test_as_of_drops_issues_commits_and_reasons_that_did_not_exist_yet() -> None
 
 def test_as_of_skips_a_round_posted_after_the_moment() -> None:
     assert judge([rnd(5, posted=20)], {}, [], from_round=1, as_of=at(10)) == []
+
+
+def test_a_round_posted_at_the_moment_itself_is_judged() -> None:
+    assert only(judge([rnd(5, posted=10)], {}, [], from_round=1, as_of=at(10))).failure == (
+        "unlinked"
+    )
+
+
+def test_the_report_explains_each_verdict_by_its_rule() -> None:
+    rounds = [
+        rnd(5, ev("acknowledged", 2)),
+        rnd(6, ev("acknowledged", 2, reason="#90")),
+        rnd(7, ev("acknowledged", 2, reason="#91")),
+    ]
+    issues = {90: issue(90, closed=3), 91: issue(91)}
+    lines = rs.render(judge(rounds, issues, [], from_round=1), 3, "header").splitlines()
+    why = {
+        int(line.split()[2]): lines[i + 1].strip()
+        for i, line in enumerate(lines)
+        if line.startswith(("FAIL round ", "ok   round "))
+    }
+    assert why[5].startswith("names no issue")
+    assert why[6].startswith("no issue it names is open")
+    assert why[7] == "waiting on open #91"
 
 
 def test_parse_at_reads_z_and_naive_as_utc() -> None:
@@ -439,6 +474,26 @@ def test_the_command_json_says_which_rule_failed(cli, capsys: pytest.CaptureFixt
     assert data["result"] == "fail"
     assert data["checked"] == 2
     assert [(r["round"], r["failure"]) for r in data["rounds"]] == [(321, "unlinked")]
+
+
+def test_checked_counts_the_floor_round_itself(cli, capsys: pytest.CaptureFixture[str]) -> None:
+    # The last `--from-round` wins over the fixture's `1`: only round 322 is in scope.
+    assert cli([], "--json", "--from-round", "322") == 0
+    assert json.loads(capsys.readouterr().out)["checked"] == 1
+
+
+def test_checked_counts_a_round_posted_at_the_moment_itself(
+    cli, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Both fixture rounds are posted at exactly this instant; their status
+    # events come three days later, so at this moment neither is settled.
+    assert cli([], "--json", "--as-of", "2026-10-14T05:43:00Z") == 1
+    data = json.loads(capsys.readouterr().out)
+    assert data["checked"] == 2
+    assert [(r["round"], r["failure"]) for r in data["rounds"]] == [
+        (321, "unlinked"),
+        (322, "unlinked"),
+    ]
 
 
 def test_an_unreadable_moment_is_exit_2(cli) -> None:
