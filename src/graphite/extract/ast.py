@@ -1658,6 +1658,59 @@ def _python_value_reference(
     return None
 
 
+#: Decorators that hand back the function, or a descriptor of it, without
+#: registering it anywhere: a function under only these is invoked as its
+#: callers say. Exact spellings, never a last segment: `@app.cache` and
+#: `@router.wraps` register, whatever their names suggest (#182).
+_PY_TRANSPARENT_DECORATOR_NAMES = frozenset({
+    "staticmethod", "classmethod", "property", "abstractmethod", "overload", "override",
+    "wraps", "cache", "lru_cache", "cached_property", "contextmanager", "asynccontextmanager",
+})
+_PY_TRANSPARENT_DECORATORS = _PY_TRANSPARENT_DECORATOR_NAMES | frozenset(
+    f"{module}.{name}"
+    for module in ("functools", "abc", "typing", "typing_extensions", "contextlib")
+    for name in _PY_TRANSPARENT_DECORATOR_NAMES
+)
+#: `@x.setter` and its kin: a property's accessors.
+_PY_PROPERTY_ACCESSORS = frozenset({"setter", "getter", "deleter"})
+
+
+def _python_dotted_name(node: Any) -> str | None:
+    """`a.b.c` for an identifier or a chain of attributes on one; else None."""
+    parts: list[str] = []
+    while node is not None and node.type == "attribute":
+        attribute = node.child_by_field_name("attribute")
+        if attribute is None or not attribute.text:
+            return None
+        parts.append(attribute.text.decode("utf-8", errors="ignore"))
+        node = node.child_by_field_name("object")
+    if node is None or node.type != "identifier" or not node.text:
+        return None
+    parts.append(node.text.decode("utf-8", errors="ignore"))
+    return ".".join(reversed(parts))
+
+
+def _python_decorator_is_transparent(decorator: Any) -> bool:
+    """Whether a `decorator` node leaves its function invoked only as called.
+
+    `@name`, `@module.name` and the call forms of both (`@lru_cache(maxsize=1)`)
+    are read by the name they spell; anything else -- a subscript, a lambda, an
+    unknown name -- registers, as far as anyone can tell.
+    """
+    expression = next(
+        (child for child in decorator.named_children if child.type != "comment"), None
+    )
+    if expression is not None and expression.type == "call":
+        expression = expression.child_by_field_name("function")
+    dotted = _python_dotted_name(expression) if expression is not None else None
+    if dotted is None:
+        return False
+    if dotted in _PY_TRANSPARENT_DECORATORS:
+        return True
+    owner, _, accessor = dotted.partition(".")
+    return accessor in _PY_PROPERTY_ACCESSORS and "." not in owner and bool(owner)
+
+
 def _python_call_target(func: Any) -> tuple[str | None, str | None, str | None]:
     """(bare_name, object_name, attribute_name) for a Python call's function node."""
     def _text(n: Any) -> str | None:
@@ -1719,6 +1772,24 @@ def _extract_python(file_id: str, rel_path: str, source: bytes, tree: Any, sourc
     ids = _python_file_ids(file_id, table)
 
     class_ids: set[str] = set()
+    # Evidence that a function is invoked in a way that makes no edge (#182),
+    # gathered as the walk goes and set on the nodes once it is done:
+    # - each function's reasons known where it is defined;
+    evidence: dict[str, set[str]] = {}
+    # - the innermost class each def and class is written in, and class names,
+    #   so `self.X`, `cls.X` and `C.X` name a method of THAT class;
+    innermost_class: dict[str, str] = {}
+    class_names: dict[str, str] = {}
+    method_class: dict[str, tuple[str, str]] = {}
+    passed_methods: set[tuple[str, str]] = set()
+    # - every id a value use named, which `_merge` drops where it is a method.
+    referenced_ids: set[str] = set()
+
+    def _class_at(parent_id: str | None) -> str | None:
+        """The innermost class a position whose container is `parent_id` is in."""
+        if parent_id in class_ids:
+            return parent_id
+        return innermost_class.get(parent_id) if parent_id else None
 
     # ``parent_id`` is the nearest named container (for ``contains`` edges);
     # ``scope_id`` is the nearest enclosing function (for ``calls`` attribution).
@@ -1731,21 +1802,34 @@ def _extract_python(file_id: str, rel_path: str, source: bytes, tree: Any, sourc
                 return
             qualname, module_level = located
             did = ids[(qualname, module_level)]
+            enclosing_class = _class_at(parent_id)
+            if enclosing_class is not None:
+                innermost_class[did] = enclosing_class
             if node.type == "function_definition":
                 extra: dict[str, Any] = {"qualname": qualname}
+                reasons = evidence.setdefault(did, set())
+                decorated = node.parent
+                if decorated is not None and decorated.type == "decorated_definition" and any(
+                    child.type == "decorator" and not _python_decorator_is_transparent(child)
+                    for child in decorated.children
+                ):
+                    reasons.add("decorator")
                 if parent_id in class_ids:
                     extra["is_method"] = True
+                    method_class[did] = (parent_id, name)
                 elif module_level and resolve(table.module, name).kind != "def":
                     # The module binds the name again (`f = wrap(f)`): whoever
                     # imports it gets that value, not this function. For the
                     # value-reference post-pass, which takes the mark off again.
                     extra["_rebound"] = True
+                    reasons.add("refused-value")
                 result.nodes.append(_node(did, "function", name, rel_path, _line(node), extra))
                 if parent_id:
                     result.edges.append(_edge(parent_id, did, "contains", rel_path, _line(node)))
                 walk_children(node, did, did)
                 return
             class_ids.add(did)
+            class_names[did] = name
             class_node = _node(did, "class", name, rel_path, _line(node), {"qualname": qualname})
             body_scope = table.class_scope.get(node.id)
             if body_scope is not None and body_scope.parent is not None:
@@ -1924,8 +2008,25 @@ def _extract_python(file_id: str, rel_path: str, source: bytes, tree: Any, sourc
             # A function used as a VALUE here (rounds 303, 362): no call site,
             # so it made no edge, and `callers` listed the direct calls alone.
             for operand in _python_value_operands(node):
+                if operand.type == "attribute":
+                    # `self.X`, `cls.X` or `C.X` handed on inside class C: no
+                    # edge (v1 binds no member value), but X is invoked from
+                    # wherever the value goes, and its answers must say so.
+                    owner = operand.child_by_field_name("object")
+                    attribute = operand.child_by_field_name("attribute")
+                    in_class = _class_at(parent_id)
+                    if (
+                        in_class is not None and owner is not None and owner.type == "identifier"
+                        and attribute is not None and attribute.text and owner.text
+                    ):
+                        owner_name = owner.text.decode("utf-8", errors="ignore")
+                        if owner_name in ("self", "cls") or owner_name == class_names.get(in_class):
+                            passed_methods.add(
+                                (in_class, attribute.text.decode("utf-8", errors="ignore"))
+                            )
                 referenced = _python_value_reference(operand, table, ids)
                 if referenced is not None:
+                    referenced_ids.add(referenced)
                     result.edges.append(_edge(
                         scope_id, referenced, "references", rel_path, _line(operand),
                         confidence=PY_VALUE_REFERENCE,
@@ -1937,6 +2038,17 @@ def _extract_python(file_id: str, rel_path: str, source: bytes, tree: Any, sourc
             walk(child, parent_id, scope_id)
 
     walk(root, file_id, file_id)
+    for did, (class_id, method_name) in method_class.items():
+        if (class_id, method_name) in passed_methods:
+            evidence[did].add("method-value")
+        if did in referenced_ids:
+            # Named bare in its class body (`signals = {"tick": on_tick}`): a
+            # value use of the method that `_merge` will not keep as an edge.
+            evidence[did].add("refused-value")
+    for n in result.nodes:
+        reasons = evidence.get(n["id"]) if n.get("kind") == "function" else None
+        if reasons:
+            n["unmodelled_invocation"] = sorted(reasons)
     return result
 
 

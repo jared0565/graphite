@@ -524,3 +524,143 @@ def test_the_caveat_is_a_disclosure_and_not_open_debt() -> None:
     assert entry["kind"] == "disclosure"
     report = debt_report(as_of=date(2027, 1, 1))
     assert CODE not in {item["code"] for item in report["open"]}
+
+
+# --- evidence: invocations graphite does not model ------------------------------
+
+EVIDENCE = "unmodelled_invocation"
+
+
+def _evidence(result: ExtractionResult, qualname: str) -> list[str] | None:
+    (node,) = [n for n in result.nodes if n.get("qualname") == qualname]
+    return node.get(EVIDENCE)
+
+
+DECORATED = (
+    "import atexit, contextlib, functools, typing\n"
+    "import pytest\n"
+    "from functools import lru_cache\n"
+    "from web import app, receiver, router, sig, x\n\n"
+    "{decorator}\n"
+    "def handler(f=None):\n    pass\n"
+)
+
+
+@pytest.mark.parametrize(
+    "decorator",
+    ["@atexit.register", "@app.route('/')", "@pytest.fixture", "@receiver(sig)",
+     "@app.cache", "@router.wraps", "@app.lru_cache(maxsize=1)"],
+)
+def test_a_registering_decorator_is_evidence(tmp_path: Path, decorator: str) -> None:
+    result = _one_file(tmp_path, DECORATED.format(decorator=decorator))
+    assert _evidence(result, "handler") == ["decorator"]
+
+
+@pytest.mark.parametrize(
+    "decorator",
+    ["@staticmethod", "@classmethod", "@property", "@x.setter", "@x.getter", "@x.deleter",
+     "@functools.wraps(f)", "@lru_cache(maxsize=1)", "@functools.lru_cache", "@functools.cache",
+     "@contextlib.contextmanager", "@contextlib.asynccontextmanager", "@typing.override",
+     "@typing.overload", "@functools.cached_property"],
+)
+def test_a_transparent_decorator_is_not(tmp_path: Path, decorator: str) -> None:
+    result = _one_file(tmp_path, DECORATED.format(decorator=decorator))
+    assert _evidence(result, "handler") is None
+
+
+def test_one_registering_decorator_among_transparent_ones_is_evidence(tmp_path: Path) -> None:
+    result = _one_file(tmp_path, DECORATED.format(decorator="@staticmethod\n@app.route('/')"))
+    assert _evidence(result, "handler") == ["decorator"]
+
+
+METHOD_VALUE = (
+    "import threading\n\n"
+    "def register(f):\n    pass\n\n"
+    "class C:\n"
+    "    def _run(self):\n        pass\n\n"
+    "    @classmethod\n"
+    "    def start(cls):\n"
+    "        {use}\n\n"
+    "class D:\n"
+    "    def _run(self):\n        pass\n"
+)
+
+
+@pytest.mark.parametrize(
+    "use", ["threading.Thread(target=self._run)", "register(cls._run)", "register(C._run)"]
+)
+def test_a_method_passed_as_a_value_in_its_class_is_evidence(tmp_path: Path, use: str) -> None:
+    result = _one_file(tmp_path, METHOD_VALUE.format(use=use))
+    assert _evidence(result, "C._run") == ["method-value"]
+
+
+def test_a_same_named_method_of_another_class_is_not_marked(tmp_path: Path) -> None:
+    result = _one_file(tmp_path, METHOD_VALUE.format(use="register(self._run)"))
+    assert _evidence(result, "C._run") == ["method-value"]
+    assert _evidence(result, "D._run") is None
+
+
+def test_the_innermost_class_is_the_one_marked(tmp_path: Path) -> None:
+    result = _one_file(
+        tmp_path,
+        "def register(f):\n    pass\n\n"
+        "class Outer:\n"
+        "    def _run(self):\n        pass\n\n"
+        "    class Inner:\n"
+        "        def _run(self):\n            pass\n\n"
+        "        def start(self):\n            register(self._run)\n",
+    )
+    assert _evidence(result, "Outer.Inner._run") == ["method-value"]
+    assert _evidence(result, "Outer._run") is None
+
+
+def test_a_method_called_on_self_is_not_evidence(tmp_path: Path) -> None:
+    result = _one_file(tmp_path, METHOD_VALUE.format(use="self._run()"))
+    assert _evidence(result, "C._run") is None
+
+
+def test_a_method_named_bare_in_its_class_body_is_a_refused_value(tmp_path: Path) -> None:
+    result = _one_file(
+        tmp_path,
+        "class C:\n"
+        "    def on_tick(self):\n        pass\n\n"
+        "    signals = {'tick': on_tick}\n",
+    )
+    assert _evidence(result, "C.on_tick") == ["refused-value"]
+
+
+def test_a_function_its_module_rebinds_is_a_refused_value(tmp_path: Path) -> None:
+    result = _one_file(
+        tmp_path, "import functools\n\ndef x(a):\n    pass\n\nx = functools.partial(x, 1)\n"
+    )
+    assert _evidence(result, "x") == ["refused-value"]
+
+
+def test_reasons_are_sorted_and_listed_once(tmp_path: Path) -> None:
+    result = _one_file(
+        tmp_path,
+        "from web import app\n\n"
+        "def register(f):\n    pass\n\n"
+        "class C:\n"
+        "    @app.route('/')\n"
+        "    def _run(self):\n        pass\n\n"
+        "    handlers = [_run]\n\n"
+        "    def start(self):\n"
+        "        register(self._run)\n"
+        "        register(self._run)\n",
+    )
+    assert _evidence(result, "C._run") == ["decorator", "method-value", "refused-value"]
+
+
+def test_a_plain_function_carries_no_evidence_and_no_node_or_edge_is_added(tmp_path: Path) -> None:
+    plain = _one_file(tmp_path / "plain", "def plain():\n    pass\n\ndef user():\n    plain()\n")
+    assert _evidence(plain, "plain") is None
+    assert _evidence(plain, "user") is None
+    # Evidence is an attribute: the same file, registered, has the same nodes.
+    registered = _one_file(
+        tmp_path / "registered",
+        "import atexit\n\n@atexit.register\ndef plain():\n    pass\n\ndef user():\n    plain()\n",
+    )
+    assert {n["id"].split("_", 1)[-1] for n in registered.nodes if n["kind"] != "file"} == {
+        n["id"].split("_", 1)[-1] for n in plain.nodes if n["kind"] != "file"
+    }
