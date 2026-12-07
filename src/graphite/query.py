@@ -8,7 +8,7 @@ from typing import Any, Callable, NamedTuple
 
 import networkx as nx
 
-from .graph import edge_relations
+from .graph import edge_relations, relation_attrs
 
 from .answer_contract import GRADE_INCONCLUSIVE, build_answer_block, languages_for_nodes
 from .health import resolution_health
@@ -51,7 +51,21 @@ def _capped_edge_listing(
         # How the row is reached: a call, a value reference, or both. A
         # function that only PASSES the target does not run it at that site.
         edge = g[other][node_id] if incoming else g[node_id][other]
-        return {**_node_view(g, other), "via": sorted(_CALL_RELATIONS.intersection(edge_relations(edge)))}
+        via = sorted(_CALL_RELATIONS.intersection(edge_relations(edge)))
+        # Where, for each way it is reached (#182). An edge from a graph built
+        # before `sites` existed lists none rather than failing.
+        own = {relation: relation_attrs(edge, relation) for relation in via}
+        row = {
+            **_node_view(g, other),
+            "via": via,
+            "sites": {relation: list(own[relation].get("sites") or ()) for relation in via},
+        }
+        totals = {
+            relation: own[relation]["sites_total"] for relation in via if "sites_total" in own[relation]
+        }
+        if totals:
+            row["sites_total"] = totals
+        return row
 
     return _attach_resolution({
         "node": node_id,
@@ -64,8 +78,20 @@ def _capped_edge_listing(
     }, g)
 
 
-#: Verbs whose rows may be Python value references, and whether each reads in-edges.
-_VALUE_REFERENCE_VERBS: dict[str, bool] = {"callers": True, "calls": False}
+def _reaches_value_reference_count(_g: nx.DiGraph, result: dict[str, Any]) -> int:
+    """How many hops of a found path are reached ONLY through `references`.
+
+    A hop both called and passed is a call, so it does not need the caveat.
+    """
+    return sum(1 for hop in result["path"][1:] if hop.get("via") == ["references"])
+
+
+#: Verbs whose answer may hold Python value references, and how each counts them.
+_VALUE_REFERENCE_VERBS: dict[str, Callable[[nx.DiGraph, dict[str, Any]], int]] = {
+    "callers": lambda g, result: _value_reference_count(g, result["node"], True),
+    "calls": lambda g, result: _value_reference_count(g, result["node"], False),
+    "reaches": _reaches_value_reference_count,
+}
 
 
 def _value_reference_count(g: nx.DiGraph, node_id: str, incoming: bool) -> int:
@@ -111,7 +137,16 @@ def _verb_reaches(g: nx.DiGraph, inputs: list[str], options: dict[str, Any]) -> 
         "target": dst,
         "match": match,
         "length": len(p) - 1,
-        "path": [_node_view(g, n) for n in p],
+        # How each hop is reached (#182): a hop through `references` hands the
+        # function on as a value, and is not a call at that site. In the verb,
+        # not `_node_view`, which `path` and the other verbs share.
+        "path": [_node_view(g, p[0])] + [
+            {
+                **_node_view(g, n),
+                "via": sorted(_CALL_RELATIONS.intersection(edge_relations(g[prev][n]))),
+            }
+            for prev, n in zip(p, p[1:])
+        ],
         "truncated": False,
         "limits": {"max_depth": max_depth},
     }
@@ -143,8 +178,9 @@ def _verb_stats(g: nx.DiGraph, inputs: list[str], options: dict[str, Any]) -> di
         kinds[kind] = kinds.get(kind, 0) + 1
     relations: dict[str, int] = {}
     for _u, _v, data in g.edges(data=True):
-        relation = data.get("relation", "unknown")
-        relations[relation] = relations.get(relation, 0) + 1
+        # Every relation of a merged edge, not only the first-sorted one (#182).
+        for relation in edge_relations(data) or ("unknown",):
+            relations[relation] = relations.get(relation, 0) + 1
     communities = {
         data.get("community") for _n, data in g.nodes(data=True) if data.get("community") is not None
     }
@@ -255,19 +291,19 @@ QUERY_VERBS: tuple[QueryVerb, ...] = (
         "callers", ("called-by", "called_by"), "<symbol>",
         "Functions that call <symbol> (calls/references in-edges)", _verb_callers,
         ("node",), (("max_results", DEFAULT_MAX_RESULTS),),
-        relations=("calls",), empty_meaning="no bound callers found",
+        relations=("calls", "references"), empty_meaning="no bound callers found",
     ),
     QueryVerb(
         "calls", ("callees",), "<symbol>",
         "Functions/symbols that <symbol> calls (calls/references out-edges)", _verb_calls,
         ("node",), (("max_results", DEFAULT_MAX_RESULTS),),
-        relations=("calls",), empty_meaning="no bound callees found",
+        relations=("calls", "references"), empty_meaning="no bound callees found",
     ),
     QueryVerb(
         "reaches", (), "<a> -> <b>",
         "Directed path from a to b over call/reference edges only", _verb_reaches,
         ("source", "target"), (("max_depth", DEFAULT_MAX_DEPTH),),
-        relations=("calls",), empty_meaning="no call path found within depth",
+        relations=("calls", "references"), empty_meaning="no call path found within depth",
     ),
     QueryVerb(
         "path", (), "<a> -> <b>",
@@ -439,9 +475,7 @@ def execute_plan(g: nx.DiGraph, plan: object) -> dict[str, Any]:
                 # with it, and a missing disclosure reads as "no value
                 # references". None means not counted, which is not 0.
                 try:
-                    value_references = _value_reference_count(
-                        g, result["node"], _VALUE_REFERENCE_VERBS[spec.name]
-                    )
+                    value_references = _VALUE_REFERENCE_VERBS[spec.name](g, result)
                 except Exception:
                     value_references = None
             block = build_answer_block(

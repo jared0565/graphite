@@ -3188,6 +3188,12 @@ def _resolve_method_dispatch(
     return out
 
 
+#: Most site lines an edge lists; `sites_total` gives the count past it (#182).
+SITES_CAP = 20
+#: Relations whose edges list their sites: what `callers` and `calls` read.
+_SITE_RELATIONS = frozenset({"calls", "references"})
+
+
 def _location_order(location: str | None) -> tuple[int, str]:
     """Sort key for an edge's `source_location`: the line NUMBER first (§4.5).
 
@@ -3262,15 +3268,29 @@ def _merge(results: list[ExtractionResult]) -> ExtractionResult:
     # and an aliased `art(...)` both binding to the same def) is a real multiplicity
     # signal, not noise, and dropping it silently understated call weight for every
     # language before this fix.
+    #
+    # The survivor is a COPY: these dicts may be an extraction read again from
+    # the cache, and a survivor changed in place would gather its weight and its
+    # sites again on every build. A call or reference keeps the line of every
+    # site it folds (#182), so an answer can say where each one is.
     seen_edges: dict[tuple[str, str, str], dict[str, Any]] = {}
+    site_lines: dict[tuple[str, str, str], set[int]] = {}
     for e in all_edges:
         key = (e["source"], e["target"], e["relation"])
         survivor = seen_edges.get(key)
         if survivor is None:
-            seen_edges[key] = e
-            merged.edges.append(e)
+            survivor = seen_edges[key] = dict(e)
+            merged.edges.append(survivor)
         else:
             survivor["weight"] = survivor.get("weight", 1.0) + e.get("weight", 1.0)
+        line = _location_order(e.get("source_location"))[0]
+        if e["relation"] in _SITE_RELATIONS and line != sys.maxsize:
+            site_lines.setdefault(key, set()).add(line)
+    for key, lines in site_lines.items():
+        ordered = sorted(lines)
+        seen_edges[key]["sites"] = ordered[:SITES_CAP]
+        if len(ordered) > SITES_CAP:
+            seen_edges[key]["sites_total"] = len(ordered)
     return merged
 
 

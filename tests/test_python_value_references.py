@@ -375,6 +375,83 @@ def test_calls_lists_what_a_function_passes(graph) -> None:
     assert CODE in {c["code"] for c in answer["answer"]["caveats"]}
 
 
+def _row_named(answer: dict, key: str, name: str) -> dict:
+    (row,) = [row for row in answer[key] if row["name"] == name]
+    return row
+
+
+def test_a_row_reached_both_ways_lists_both_kinds_of_site(graph) -> None:
+    row = _row_named(query(graph, "callers generate"), "callers", "route_d")
+    assert row["sites"] == {"calls": [20], "references": [21]}
+    assert "sites_total" not in row
+
+
+def test_a_registered_callback_lists_every_registration(graph) -> None:
+    row = _row_named(query(graph, "callers watchdog"), "callers", "start")
+    assert row["sites"] == {"references": [24, 25, 26]}
+
+
+def test_a_capped_site_list_says_how_many_there_are() -> None:
+    g = build_graph(
+        [
+            {"id": "user", "kind": "function", "name": "user", "source_file": "a.py"},
+            {"id": "fn", "kind": "function", "name": "fn", "source_file": "a.py"},
+        ],
+        [{
+            "source": "user", "target": "fn", "relation": "references", "source_file": "a.py",
+            "confidence": TAG, "sites": list(range(1, 21)), "sites_total": 57,
+        }],
+    )
+    row = query(g, "callers fn")["callers"][0]
+    assert row["sites"] == {"references": list(range(1, 21))}
+    assert row["sites_total"] == {"references": 57}
+
+
+def test_a_graph_from_an_older_build_lists_no_sites() -> None:
+    # A graph written by 1.10.0 has no `sites`; the row says none, and does not fail.
+    g = build_graph(
+        [
+            {"id": "user", "kind": "function", "name": "user", "source_file": "a.py"},
+            {"id": "fn", "kind": "function", "name": "fn", "source_file": "a.py"},
+        ],
+        [{"source": "user", "target": "fn", "relation": "calls", "source_file": "a.py"}],
+    )
+    row = query(g, "callers fn")["callers"][0]
+    assert row["sites"] == {"calls": []}
+    assert "sites_total" not in row
+
+
+@pytest.mark.parametrize("question", ["callers generate", "calls route_a", "reaches route_a -> generate"])
+def test_answer_relations_name_references_and_the_grade_is_unchanged(graph, question: str) -> None:
+    block = query(graph, question)["answer"]
+    assert block["relations"] == ["calls", "references"]
+    # `references` has no health cell, so it cannot move the grade.
+    assert block["grade"] == "decision_grade"
+    assert "references" not in block["health"]
+
+
+def test_a_reaches_hop_says_how_it_is_reached(graph) -> None:
+    out = query(graph, "reaches route_a -> generate")
+    assert [hop.get("via") for hop in out["path"]] == [None, ["references"]]
+    assert CODE in {c["code"] for c in out["answer"]["caveats"]}
+    assert out["answer"]["value_references"] == 1
+
+
+def test_a_reaches_path_of_calls_only_carries_no_disclosure(graph) -> None:
+    out = query(graph, "reaches warm -> generate")
+    assert [hop.get("via") for hop in out["path"]] == [None, ["calls"]]
+    assert CODE not in {c["code"] for c in out["answer"]["caveats"]}
+    assert out["answer"]["value_references"] == 0
+
+
+def test_a_reaches_hop_both_called_and_passed_is_not_counted(graph) -> None:
+    # route_d calls `generate` AND passes it: the hop is a call, so it is not
+    # reached ONLY through `references`.
+    out = query(graph, "reaches route_d -> generate")
+    assert out["path"][1]["via"] == ["calls", "references"]
+    assert out["answer"]["value_references"] == 0
+
+
 def test_an_answer_with_value_references_says_so_and_keeps_its_grade(graph) -> None:
     block = query(graph, "callers generate")["answer"]
     assert CODE in {c["code"] for c in block["caveats"]}

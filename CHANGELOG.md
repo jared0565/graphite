@@ -28,8 +28,27 @@ machine-checkable identity; the version is for humans.
   issue's. `--as-of` replays the channel, issues and commits at a moment; as
   of the day after 1.4.0's deploy it reports round 321 `unlinked`. Read-only:
   it records no delivery and no status.
+- **`callers` and `calls` rows say where: `sites`.** Each row lists the line
+  numbers of its sites, per way it is reached
+  (`{"calls": [20], "references": [21]}`), so a function that passes another
+  as a value is listed with the lines that do it. At most 20 per relation,
+  with `sites_total` past that. Behind it, every `calls` and `references`
+  edge in `graph.json`, in every language, carries `sites` (and `sites_total`
+  when capped), and a node pair linked by two relations keeps each one's own
+  attributes under `by_relation`. `stats.edges_by_relation` now counts every
+  relation of such a pair, not only the first. A graph built by an earlier
+  version lists no sites until it is rebuilt (#182).
 
 ### Changed
+
+- **`answer.relations` names `references` on `callers`, `calls` and
+  `reaches`, and each hop of a `reaches` path says how it is reached.** The
+  three verbs walk value references as well as calls, and the block now says
+  so: `["calls", "references"]`. The grade is unchanged, since `references`
+  has no health cell. Each hop after the first carries `via`, as a `callers`
+  row does, and the `python-value-reference` disclosure and
+  `value_references` count now appear on a `reaches` answer when a hop is
+  reached only through a value reference (#182).
 
 **The publish workflow holds each credential only where it is used.** One job
 held `id-token: write` (the PyPI Trusted Publishing credential) and

@@ -245,9 +245,22 @@ this answer actually walked, not the whole graph:
   another as a VALUE (`partial(f, x)`, `Timer(5, f)`, `run(f, x)`, an
   assignment, a return, a container element) is a `references` row: it
   hands `f` on and does not run it at that site.
-- `value_references`, on a Python `callers` or `calls` answer — how many
-  rows of the whole answer (not of the `max_results` slice) are reached
-  through `references`. `null` means the count could not be taken. The
+- `sites`, on each row of `callers` and `calls` — the line numbers of the
+  sites, per way the row is reached, in the row's `source_file`:
+  `{"calls": [12], "references": [40, 41]}`. Numerically ordered, at most
+  20 per relation; `sites_total` (`{"references": 57}`) is present only for
+  a relation whose list stops at 20, and gives the full count. A graph built
+  by 1.10 or earlier records no lines, and its rows list none
+  (`{"calls": []}`): rebuild it to get them.
+- `via`, on each hop of a `reaches` path after the first — how that hop is
+  reached from the one before it, as on a `callers` row.
+- `relations` of a `callers`, `calls` or `reaches` answer is
+  `["calls", "references"]`: what the verb walked. `references` has no
+  health cell, so it does not move the grade.
+- `value_references`, on a Python `callers`, `calls` or `reaches` answer —
+  for `callers` and `calls`, how many rows of the whole answer (not of the
+  `max_results` slice) are reached through `references`; for `reaches`, how
+  many hops of the path are reached ONLY through `references`. `null` means the count could not be taken. The
   `python-value-reference` caveat is present whenever it is not 0. It does
   not lower the grade: the rows are correct. Not modelled, and so still
   missing from an answer: `self.method` and `obj.method` passed as values,

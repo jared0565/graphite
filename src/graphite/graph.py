@@ -33,6 +33,30 @@ def edge_relations(data: dict[str, Any]) -> tuple[str, ...]:
     return (relation,) if relation else ()
 
 
+#: Keys that describe the node pair or the merge, not one relation of it.
+_PAIR_KEYS = frozenset({"source", "target", "relation", "relations", "by_relation"})
+
+
+def _relation_slice(data: dict[str, Any]) -> dict[str, Any]:
+    """One relation's own attributes: its confidence, file, location, sites, weight."""
+    return {k: v for k, v in data.items() if k not in _PAIR_KEYS}
+
+
+def relation_attrs(data: dict[str, Any], relation: str) -> dict[str, Any]:
+    """The attributes `relation` has on this edge, or {} where it has none.
+
+    A merged edge keeps each relation's own attributes under `by_relation`
+    (#182): the top-level ones are only the first-sorted relation's, so a
+    `references` merged onto a `calls` would otherwise read the call's
+    confidence and location. An edge of one relation, or one written before
+    `by_relation` existed, answers with its own top-level attributes.
+    """
+    by_relation = data.get("by_relation")
+    if by_relation and relation in by_relation:
+        return by_relation[relation]
+    return data if relation in edge_relations(data) else {}
+
+
 def build_graph(nodes: list[dict[str, Any]], edges: list[dict[str, Any]]) -> nx.DiGraph:
     """Build a normalized directed graph from extraction results."""
     g = nx.DiGraph()
@@ -61,6 +85,9 @@ def build_graph(nodes: list[dict[str, Any]], edges: list[dict[str, Any]]) -> nx.
             g.add_node(tgt, id=tgt, kind="unknown", name=tgt, label=tgt)
         if g.has_edge(src, tgt):
             data = g[src][tgt]
+            # The first relation's own attributes, taken before the fold below
+            # adds another relation's weight to the pair's.
+            first_slice = None if "by_relation" in data else _relation_slice(data)
             # Fold the incoming edge's own weight; a flat +1.0 discarded it
             # (extraction-level _merge emits weights >= 1.0).
             data["weight"] = data.get("weight", 1.0) + float(e.get("weight", 1.0) or 1.0)
@@ -74,6 +101,13 @@ def build_graph(nodes: list[dict[str, Any]], edges: list[dict[str, Any]]) -> nx.
                 relations = data.setdefault("relations", [data.get("relation")])
                 if relation not in relations:
                     relations.append(relation)
+                # Each relation keeps its own attributes (#182), the first one's
+                # included, so no reader has to tell a top-level value from a
+                # per-relation one. A relation seen again keeps its first slice:
+                # `_merge` has already folded the duplicates of one relation.
+                if first_slice is not None:
+                    data["by_relation"] = {data.get("relation"): first_slice}
+                data["by_relation"].setdefault(relation, _relation_slice(e))
         else:
             attrs = dict(e)
             attrs["source"] = src

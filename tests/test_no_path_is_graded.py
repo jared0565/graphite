@@ -143,7 +143,7 @@ def test_a_graded_no_path_keeps_its_error_fields_and_gains_three() -> None:
         {"role": "source", "input": "start", "node": "a_py_start", "type": "name"},
         {"role": "target", "input": "goal", "node": "a_py_goal", "type": "name"},
     ]
-    assert out["answer"]["relations"] == ["calls"]
+    assert out["answer"]["relations"] == ["calls", "references"]
     assert out["answer"]["languages"] == ["python"]
 
 

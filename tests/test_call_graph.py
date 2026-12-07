@@ -338,9 +338,11 @@ def test_query_verb_outputs_are_golden_stable() -> None:
     #
     # `calls-unattributable-receiver-false-external` was retired by #14, so it
     # no longer appears in any caveat list here.
+    # callers, calls and reaches walk `references` as well (#182). It has no
+    # health cell, so it names what was walked and leaves the grade alone.
     answer_calls_only = {
         "schema": 1,
-        "relations": ["calls"],
+        "relations": ["calls", "references"],
         "languages": ["typescript"],
         "health": {},
         "grade": "advisory",
@@ -376,7 +378,7 @@ def test_query_verb_outputs_are_golden_stable() -> None:
             # `callers` / `calls` is reached. Additive, in every language.
             {
                 "id": "src_app_main", "name": "main", "kind": "function",
-                "source_file": "src/app.ts", "via": ["calls"],
+                "source_file": "src/app.ts", "via": ["calls"], "sites": {"calls": []},
             }
         ],
         "resolution": [
@@ -397,7 +399,7 @@ def test_query_verb_outputs_are_golden_stable() -> None:
         "calls": [
             {
                 "id": "src_lib_helper", "name": "helper", "kind": "function",
-                "source_file": "src/lib.ts", "via": ["calls"],
+                "source_file": "src/lib.ts", "via": ["calls"], "sites": {"calls": []},
             }
         ],
         "resolution": [
@@ -454,7 +456,10 @@ def test_query_verb_outputs_are_golden_stable() -> None:
         "length": 1,
         "path": [
             {"id": "src_app_main", "name": "main", "kind": "function", "source_file": "src/app.ts"},
-            {"id": "src_lib_helper", "name": "helper", "kind": "function", "source_file": "src/lib.ts"},
+            {
+                "id": "src_lib_helper", "name": "helper", "kind": "function",
+                "source_file": "src/lib.ts", "via": ["calls"],
+            },
         ],
         "truncated": False,
         "limits": {"max_depth": 32},
@@ -590,7 +595,7 @@ def test_query_error_outputs_are_golden_stable() -> None:
     }
     assert {key: answer[key] for key in ("schema", "relations", "languages", "health", "grade", "empty_meaning")} == {
         "schema": 1,
-        "relations": ["calls"],
+        "relations": ["calls", "references"],
         "languages": ["typescript"],
         "health": {},
         "grade": "inconclusive",
