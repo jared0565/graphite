@@ -82,3 +82,44 @@ def test_cli_show_prints_the_status_history_after_the_body(shared_round, capsys)
 
     assert "acknowledged" in out and "aramid-agent" in out
     assert any("demo-agent" in line and "no receipt" in line.lower() for line in out.splitlines())
+
+
+def test_cli_show_json_emits_the_round_with_its_history(shared_round, capsys) -> None:
+    """`show --json` printed the human text, so `json.loads` failed on `kind: ...`.
+
+    Every other channel action honoured `--json`; `show` never read the flag.
+    """
+    assert main(["channel", "show", str(shared_round), "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+
+    assert data["ok"] is True
+    assert data["round"] == shared_round
+    assert data["title"] == "Shared" and data["body"].strip() == "b"
+    assert data["to"] == ["aramid-agent", "demo-agent"]
+    assert data["status"] == "acknowledged" and data["status_actor"] == "aramid-agent"
+    assert data["recipients"]["aramid-agent"]["status"] == "acknowledged"
+    assert data["unreceipted"] == ["demo-agent"]
+    assert [(e["seq"], e["status"], e["actor"]) for e in data["history"]] == [
+        (1, "delivered", "aramid-agent"),
+        (2, "acknowledged", "aramid-agent"),
+    ]
+    assert all(e["verification"] == "verified" for e in data["history"])
+
+
+def test_cli_show_json_is_what_the_mcp_read_tool_returns(shared_round, tmp_path, capsys) -> None:
+    """One payload, two transports: the CLI must not grow a second shape."""
+    from graphite.mcp_server import GraphiteMCPServer
+
+    assert main(["channel", "show", str(shared_round), "--json"]) == 0
+    cli = json.loads(capsys.readouterr().out)
+    mcp = GraphiteMCPServer(project_root=tmp_path / "graphite").channel_read_tool(number=shared_round)
+
+    assert cli == json.loads(json.dumps(mcp))
+
+
+def test_cli_show_json_on_a_missing_round_is_the_mcp_error_shape(shared_round, capsys) -> None:
+    assert main(["channel", "show", "999", "--json"]) == 1
+    captured = capsys.readouterr()
+
+    assert json.loads(captured.out) == {"error": "round_not_found", "message": "no round 999"}
+    assert "no round 999" in captured.err

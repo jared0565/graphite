@@ -15,6 +15,20 @@ machine-checkable identity; the version is for humans.
 
 ## [Unreleased]
 
+### Added
+
+- **`scripts/round_sweep.py`, a release check that no agent-channel round
+  addressed to graphite is left behind.** Maintainer tooling, run after a
+  deploy (`RELEASING.md`, "Close what the deploy fixed"). A round that is not
+  `done`, `blocked` or withdrawn must name an issue that is still open; it
+  fails when it names none (`unlinked`) or when every issue it names is closed
+  (`issue-closed`). Round 321 was the case: filed as #90, fixed in 1.4.0, #90
+  closed with the round's repro in the evidence, and the round stayed
+  `acknowledged` for seven weeks because nothing wrote its number next to the
+  issue's. `--as-of` replays the channel, issues and commits at a moment; as
+  of the day after 1.4.0's deploy it reports round 321 `unlinked`. Read-only:
+  it records no delivery and no status.
+
 ### Changed
 
 **The publish workflow holds each credential only where it is used.** One job
@@ -26,6 +40,17 @@ credential or rewrite release assets. `publish.yml` is now three jobs:
 `dist/` as a run artifact; `release-assets` (`contents: write`) and `publish`
 (`id-token: write`) each download it and verify both digests and the file set
 again before acting. Nothing in the shipped package changes.
+
+### Fixed
+
+- **`graphite channel show N --json` emits JSON.** It never read `--json`
+  and printed the human text, so a script parsing it failed on the first line
+  (`kind: bug_report`); every other channel action honoured the flag. It now
+  prints the payload `graphite_channel_read` returns -- header, body, status
+  with its attribution, each recipient's status, and the graded event history
+  -- built by one shared function, so the CLI and MCP shapes cannot drift. A
+  missing round prints the MCP error shape (`{"error": "round_not_found",
+  ...}`) and exits 1. The text form of `show` is unchanged.
 
 ## [1.10.0] — 2026-12-06
 
