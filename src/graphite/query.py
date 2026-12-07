@@ -143,8 +143,9 @@ def _verb_stats(g: nx.DiGraph, inputs: list[str], options: dict[str, Any]) -> di
         kinds[kind] = kinds.get(kind, 0) + 1
     relations: dict[str, int] = {}
     for _u, _v, data in g.edges(data=True):
-        relation = data.get("relation", "unknown")
-        relations[relation] = relations.get(relation, 0) + 1
+        # Every relation of a merged edge, not only the first-sorted one (#182).
+        for relation in edge_relations(data) or ("unknown",):
+            relations[relation] = relations.get(relation, 0) + 1
     communities = {
         data.get("community") for _n, data in g.nodes(data=True) if data.get("community") is not None
     }

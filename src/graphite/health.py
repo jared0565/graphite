@@ -12,7 +12,7 @@ from typing import Any, Callable, Final, Mapping
 
 import networkx as nx
 
-from .graph import edge_relations
+from .graph import edge_relations, relation_attrs
 
 RESOLUTION_HEALTHY_RATIO: Final = 0.8
 
@@ -82,12 +82,15 @@ def resolution_health(g: nx.DiGraph) -> dict[str, Any]:
             counts = relation_counts.get(relation)
             if counts is None:
                 continue
-            language = _edge_language(data.get("source_file"))
+            # This relation's own attributes: on a merged edge the top-level
+            # ones belong to whichever relation sorted first (#182).
+            own = relation_attrs(data, relation)
+            language = _edge_language(own.get("source_file"))
             buckets = language_counts.setdefault(
                 language, {rel: [0, 0, 0] for rel in _COUNTED_RELATIONS}
             )
             bound = int(not is_placeholder(g.nodes[v]))
-            if not bound and data.get("confidence") == _EXTERNAL_CONFIDENCE.get(relation):
+            if not bound and own.get("confidence") == _EXTERNAL_CONFIDENCE.get(relation):
                 counts[2] += 1
                 buckets[relation][2] += 1
                 continue
