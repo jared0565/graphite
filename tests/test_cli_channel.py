@@ -101,6 +101,30 @@ def test_json_distinguishes_a_bare_directory_from_a_channel(projects_root: Path,
     assert code == 1, "a channel without git cannot satisfy the audit requirement"
 
 
+@pytest.mark.parametrize("action", ["report", "list"])
+@pytest.mark.parametrize("bare_directory", [False, True], ids=["absent", "not-git"])
+def test_an_action_without_a_channel_exits_1(
+    projects_root: Path, capsys, action: str, bare_directory: bool
+) -> None:
+    """The actions share the bare form's exit contract: no usable channel is a
+    runtime failure (1), never argparse's usage error (2), so a caller can tell
+    "there is no channel here" from "I typed the command wrong".
+
+    Nothing asserted this: aramid's mutation drain found `return 1 -> 2` in
+    `_cmd_channel_action` surviving (01a02ebb, 2026-12-07), and no channel or
+    CLI test killed it."""
+    if bare_directory:
+        (projects_root / ".agent-channel").mkdir()
+
+    code = main(["channel", action])
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert captured.out == "", "a failed action prints nothing a caller could parse"
+    expected = "is not a git repository" if bare_directory else "channel not found"
+    assert expected in captured.err
+
+
 def test_channel_is_discoverable_through_capabilities(capsys) -> None:
     """Agents find commands via `capabilities`, so a channel command absent from
     it is a channel agents cannot locate -- which is the problem it exists to
