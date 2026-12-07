@@ -376,7 +376,7 @@ def test_query_verb_outputs_are_golden_stable() -> None:
             # `callers` / `calls` is reached. Additive, in every language.
             {
                 "id": "src_app_main", "name": "main", "kind": "function",
-                "source_file": "src/app.ts", "via": ["calls"],
+                "source_file": "src/app.ts", "via": ["calls"], "sites": {"calls": []},
             }
         ],
         "resolution": [
@@ -397,7 +397,7 @@ def test_query_verb_outputs_are_golden_stable() -> None:
         "calls": [
             {
                 "id": "src_lib_helper", "name": "helper", "kind": "function",
-                "source_file": "src/lib.ts", "via": ["calls"],
+                "source_file": "src/lib.ts", "via": ["calls"], "sites": {"calls": []},
             }
         ],
         "resolution": [

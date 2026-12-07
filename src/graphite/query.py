@@ -8,7 +8,7 @@ from typing import Any, Callable, NamedTuple
 
 import networkx as nx
 
-from .graph import edge_relations
+from .graph import edge_relations, relation_attrs
 
 from .answer_contract import GRADE_INCONCLUSIVE, build_answer_block, languages_for_nodes
 from .health import resolution_health
@@ -51,7 +51,21 @@ def _capped_edge_listing(
         # How the row is reached: a call, a value reference, or both. A
         # function that only PASSES the target does not run it at that site.
         edge = g[other][node_id] if incoming else g[node_id][other]
-        return {**_node_view(g, other), "via": sorted(_CALL_RELATIONS.intersection(edge_relations(edge)))}
+        via = sorted(_CALL_RELATIONS.intersection(edge_relations(edge)))
+        # Where, for each way it is reached (#182). An edge from a graph built
+        # before `sites` existed lists none rather than failing.
+        own = {relation: relation_attrs(edge, relation) for relation in via}
+        row = {
+            **_node_view(g, other),
+            "via": via,
+            "sites": {relation: list(own[relation].get("sites") or ()) for relation in via},
+        }
+        totals = {
+            relation: own[relation]["sites_total"] for relation in via if "sites_total" in own[relation]
+        }
+        if totals:
+            row["sites_total"] = totals
+        return row
 
     return _attach_resolution({
         "node": node_id,
