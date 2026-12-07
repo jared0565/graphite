@@ -15,6 +15,16 @@ machine-checkable identity; the version is for humans.
 
 ## [Unreleased]
 
+## [1.11.0] — 2026-12-08
+
+A minor release: `callers` and `calls` rows say on which lines, answers name
+the `references` they walk, Python functions invoked in ways graphite does
+not model are marked and disclosed, and one caveat code is retired for its
+successor. Fields are added; none is removed or renamed, and no command,
+option or exit code changes (`docs/compatibility.md`: additions are minors).
+Node ids, `calls` edges and the Python health cells are unchanged on
+graphite and on Django 5.2.7; `graph.json` grows 3 to 5 %.
+
 ### Added
 
 - **`scripts/round_sweep.py`, a release check that no agent-channel round
@@ -50,8 +60,7 @@ machine-checkable identity; the version is for humans.
   `value_references` count now appear on a `reaches` answer when a hop is
   reached only through a value reference (#182).
 - **`python-callback-registration` is retired; `python-indirect-invocation-unmodelled`
-  replaces it.** The first retirement of a caveat code that shipped in a 1.x
-  release. Its summary said a function passed as a value to a registrar
+  replaces it.** Its summary said a function passed as a value to a registrar
   makes no edge, which stopped being true when 1.10.0 made bare-name
   registrations `references` edges, and a published code's meaning never
   changes. The successor names what is still unmodelled: a registering
