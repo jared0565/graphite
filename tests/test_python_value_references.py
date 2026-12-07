@@ -758,3 +758,52 @@ def test_the_successor_is_open_debt_and_the_retired_code_is_not_active() -> None
     assert OLD not in {e["code"] for e in active_caveats()}
     report = debt_report(as_of=date(2027, 1, 1))
     assert NEW in {item["code"] for item in report["open"]}
+
+
+# --- final review fixes ----------------------------------------------------------
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from myapp import wraps\n\n@wraps\ndef handler():\n    pass\n",
+        "from cachetools_registry import cache\n\n@cache\ndef handler():\n    pass\n",
+        "from myapp import property\n\n@property\ndef handler():\n    pass\n",
+        "def cache(f):\n    return f\n\n@cache\ndef handler():\n    pass\n",
+        "from myapp import *\n\n@wraps\ndef handler():\n    pass\n",
+    ],
+    ids=["wraps from elsewhere", "cache from elsewhere", "property rebound", "a local cache",
+         "wraps from a star import"],
+)
+def test_a_transparent_name_bound_to_something_else_is_evidence(tmp_path: Path, source: str) -> None:
+    assert _evidence(_one_file(tmp_path, source), "handler") == ["decorator"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from functools import wraps\n\n@wraps\ndef handler():\n    pass\n",
+        "from functools import cache\n\n@cache\ndef handler():\n    pass\n",
+        "from abc import abstractmethod\n\n@abstractmethod\ndef handler():\n    pass\n",
+        "@property\ndef handler():\n    pass\n",
+    ],
+    ids=["functools wraps", "functools cache", "abc abstractmethod", "builtin property"],
+)
+def test_a_transparent_name_bound_to_the_standard_library_is_not(tmp_path: Path, source: str) -> None:
+    assert _evidence(_one_file(tmp_path, source), "handler") is None
+
+
+def test_the_doc_says_which_file_a_sites_line_is_in() -> None:
+    # A `calls` row is the callee, but its sites are in the CALLER's file: the
+    # queried function's. The doc said "the row's `source_file`".
+    doc = (Path(__file__).resolve().parents[1] / "docs" / "agent-integration.md").read_text(encoding="utf-8")
+    bullet = doc[doc.index("- `sites`, on each row"):]
+    bullet = bullet[: bullet.index("\n- ")]
+    flat = bullet.replace("\n  ", " ")
+    assert "on `calls`, the queried function's file, NOT the row's" in flat
+
+
+def test_a_calls_row_lists_lines_of_the_queried_functions_file(graph) -> None:
+    row = _row_named(query(graph, "calls route_d"), "calls", "generate")
+    assert row["source_file"] == "app/llm.py"
+    # Line 20 of app/routes.py calls it and line 21 passes it.
+    assert row["sites"] == {"calls": [20], "references": [21]}

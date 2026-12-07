@@ -1666,11 +1666,48 @@ _PY_TRANSPARENT_DECORATOR_NAMES = frozenset({
     "staticmethod", "classmethod", "property", "abstractmethod", "overload", "override",
     "wraps", "cache", "lru_cache", "cached_property", "contextmanager", "asynccontextmanager",
 })
-_PY_TRANSPARENT_DECORATORS = _PY_TRANSPARENT_DECORATOR_NAMES | frozenset(
+_PY_TRANSPARENT_MODULES = ("functools", "abc", "typing", "typing_extensions", "contextlib")
+_PY_TRANSPARENT_DECORATORS = frozenset(
     f"{module}.{name}"
-    for module in ("functools", "abc", "typing", "typing_extensions", "contextlib")
+    for module in _PY_TRANSPARENT_MODULES
     for name in _PY_TRANSPARENT_DECORATOR_NAMES
 )
+#: The three a file uses without importing them.
+_PY_BUILTIN_DECORATORS = frozenset({"staticmethod", "classmethod", "property"})
+
+
+def _python_transparent_imports(root: Any) -> dict[str, str]:
+    """Local name -> original name, for every `from <stdlib module> import n [as local]`.
+
+    An external import keeps no module name in the scope table, so a bare
+    `@wraps` from `functools` and one from `myapp` resolve alike; this is
+    where the module is still known (final review of #182).
+    """
+    found: dict[str, str] = {}
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        if node.type == "import_from_statement":
+            module = node.child_by_field_name("module_name")
+            if module is not None and module.text and module.text.decode(
+                "utf-8", errors="ignore"
+            ) in _PY_TRANSPARENT_MODULES:
+                for child in node.children:
+                    if module is not None and child.id == module.id:
+                        continue
+                    if child.type == "dotted_name" and child.text:
+                        name = child.text.decode("utf-8", errors="ignore")
+                        found[name] = name
+                    elif child.type == "aliased_import":
+                        original = child.child_by_field_name("name")
+                        alias = child.child_by_field_name("alias")
+                        if original is not None and alias is not None and original.text and alias.text:
+                            found[alias.text.decode("utf-8", errors="ignore")] = original.text.decode(
+                                "utf-8", errors="ignore"
+                            )
+            continue
+        stack.extend(node.children)
+    return found
 #: `@x.setter` and its kin: a property's accessors.
 _PY_PROPERTY_ACCESSORS = frozenset({"setter", "getter", "deleter"})
 
@@ -1690,12 +1727,18 @@ def _python_dotted_name(node: Any) -> str | None:
     return ".".join(reversed(parts))
 
 
-def _python_decorator_is_transparent(decorator: Any) -> bool:
+def _python_decorator_is_transparent(
+    decorator: Any, table: ScopeTable, stdlib_imports: dict[str, str]
+) -> bool:
     """Whether a `decorator` node leaves its function invoked only as called.
 
-    `@name`, `@module.name` and the call forms of both (`@lru_cache(maxsize=1)`)
-    are read by the name they spell; anything else -- a subscript, a lambda, an
-    unknown name -- registers, as far as anyone can tell.
+    `@module.name` and the call forms (`@lru_cache(maxsize=1)`) are read by the
+    name they spell. A BARE name is read by what it is bound to: an unbound
+    `staticmethod`, `classmethod` or `property` is the builtin, and any other
+    transparent name must come from `from <stdlib module> import`. A `wraps`
+    imported from anywhere else, or defined in the file, may register.
+    Anything else -- a subscript, a lambda, an unknown name -- registers, as
+    far as anyone can tell.
     """
     expression = next(
         (child for child in decorator.named_children if child.type != "comment"), None
@@ -1707,6 +1750,17 @@ def _python_decorator_is_transparent(decorator: Any) -> bool:
         return False
     if dotted in _PY_TRANSPARENT_DECORATORS:
         return True
+    if "." not in dotted:
+        scope = table.scope_of_name(expression)
+        bound = resolve(scope, dotted) if scope is not None else None
+        if bound is None:
+            return False
+        if bound.kind == "none":
+            return dotted in _PY_BUILTIN_DECORATORS
+        return (
+            bound.kind == "external"
+            and stdlib_imports.get(dotted) in _PY_TRANSPARENT_DECORATOR_NAMES
+        )
     owner, _, accessor = dotted.partition(".")
     return accessor in _PY_PROPERTY_ACCESSORS and "." not in owner and bool(owner)
 
@@ -1770,6 +1824,7 @@ def _extract_python(file_id: str, rel_path: str, source: bytes, tree: Any, sourc
         _python_definition_name,
     )
     ids = _python_file_ids(file_id, table)
+    stdlib_imports = _python_transparent_imports(root)
 
     class_ids: set[str] = set()
     # Evidence that a function is invoked in a way that makes no edge (#182),
@@ -1810,7 +1865,8 @@ def _extract_python(file_id: str, rel_path: str, source: bytes, tree: Any, sourc
                 reasons = evidence.setdefault(did, set())
                 decorated = node.parent
                 if decorated is not None and decorated.type == "decorated_definition" and any(
-                    child.type == "decorator" and not _python_decorator_is_transparent(child)
+                    child.type == "decorator"
+                    and not _python_decorator_is_transparent(child, table, stdlib_imports)
                     for child in decorated.children
                 ):
                     reasons.add("decorator")
