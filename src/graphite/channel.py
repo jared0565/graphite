@@ -1202,6 +1202,31 @@ def status_history(root: Path, number: int, grader: EventGrader | None = None) -
     return history
 
 
+def round_view(root: Path, number: int) -> dict:
+    """One round as a reader sees it: its header, body, status and history.
+
+    The single payload behind both `graphite_channel_read` and
+    `graphite channel show --json`, so the two transports cannot drift apart.
+    Raises `ChannelError("round_not_found")` for a number with no round.
+    """
+    entry = read_round(root, number)
+    grader = EventGrader.load(root, f"{STATUS_DIRNAME}/{number:03d}")
+    return {
+        "ok": True,
+        "round": entry.number,
+        "title": entry.title,
+        "author": entry.author,
+        "to": entry.to,
+        "posted": entry.posted,
+        "kind": entry.kind,
+        "body": entry.body,
+        # `read_round` matched on `entry.number == number`, so the requested
+        # int IS the entry's number, minus the Optional.
+        **status_view(entry, status_events(root, number), grader),
+        "history": status_history(root, number, grader),
+    }
+
+
 def _seq_of(name: str) -> int | None:
     """The sequence number a status file's name carries (`0003-done.json` -> 3)."""
     head = name[:4]

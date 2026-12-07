@@ -29,6 +29,17 @@ machine-checkable identity; the version is for humans.
   of the day after 1.4.0's deploy it reports round 321 `unlinked`. Read-only:
   it records no delivery and no status.
 
+### Fixed
+
+- **`graphite channel show N --json` emits JSON.** It never read `--json`
+  and printed the human text, so a script parsing it failed on the first line
+  (`kind: bug_report`); every other channel action honoured the flag. It now
+  prints the payload `graphite_channel_read` returns -- header, body, status
+  with its attribution, each recipient's status, and the graded event history
+  -- built by one shared function, so the CLI and MCP shapes cannot drift. A
+  missing round prints the MCP error shape (`{"error": "round_not_found",
+  ...}`) and exits 1. The text form of `show` is unchanged.
+
 ## [1.10.0] — 2026-12-06
 
 A minor release: two new kinds of edge, three new conditional caveats, one

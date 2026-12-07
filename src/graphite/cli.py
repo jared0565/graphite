@@ -1590,6 +1590,16 @@ def _cmd_channel_action(args: argparse.Namespace, action: str) -> int:
         if number is None:
             print("[graphite] channel show needs a round number", file=sys.stderr)
             return 2
+        if args.json:
+            # The payload `graphite_channel_read` returns, error shape included:
+            # through 1.10.0 `show` never read `--json` and printed the human text.
+            try:
+                print(json.dumps(channel_mod.round_view(root, number), indent=2))
+            except channel_mod.ChannelError as exc:
+                print(json.dumps({"error": exc.code, "message": str(exc)}, indent=2))
+                print(f"[graphite] {exc}", file=sys.stderr)
+                return 1
+            return 0
         try:
             entry = channel_mod.read_round(root, number)
             history = channel_mod.status_history(root, number)

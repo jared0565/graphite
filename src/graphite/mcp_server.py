@@ -238,34 +238,9 @@ class GraphiteMCPServer:
         return self._channel_call(_run)
 
     def channel_read_tool(self, *, number: int) -> dict[str, Any]:
-        from .channel import (
-            STATUS_DIRNAME,
-            EventGrader,
-            read_round,
-            status_events,
-            status_history,
-            status_view,
-        )
+        from .channel import round_view
 
-        def _run(root):
-            entry = read_round(root, number)
-            grader = EventGrader.load(root, f"{STATUS_DIRNAME}/{number:03d}")
-            return {
-                "ok": True,
-                "round": entry.number,
-                "title": entry.title,
-                "author": entry.author,
-                "to": entry.to,
-                "posted": entry.posted,
-                "kind": entry.kind,
-                "body": entry.body,
-                # `read_round` matched on `entry.number == number`, so the
-                # requested int IS the entry's number, minus the Optional.
-                **status_view(entry, status_events(root, number), grader),
-                "history": status_history(root, number, grader),
-            }
-
-        return self._channel_call(_run)
+        return self._channel_call(round_view, number)
 
 
 def _tool(*, name: str, description: str, input_schema: dict[str, Any]) -> Tool:
