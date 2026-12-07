@@ -41,6 +41,15 @@ machine-checkable identity; the version is for humans.
 
 ### Changed
 
+- **`answer.relations` names `references` on `callers`, `calls` and
+  `reaches`, and each hop of a `reaches` path says how it is reached.** The
+  three verbs walk value references as well as calls, and the block now says
+  so: `["calls", "references"]`. The grade is unchanged, since `references`
+  has no health cell. Each hop after the first carries `via`, as a `callers`
+  row does, and the `python-value-reference` disclosure and
+  `value_references` count now appear on a `reaches` answer when a hop is
+  reached only through a value reference (#182).
+
 **The publish workflow holds each credential only where it is used.** One job
 held `id-token: write` (the PyPI Trusted Publishing credential) and
 `contents: write` for every step, including the `pip install` of the build

@@ -421,6 +421,37 @@ def test_a_graph_from_an_older_build_lists_no_sites() -> None:
     assert "sites_total" not in row
 
 
+@pytest.mark.parametrize("question", ["callers generate", "calls route_a", "reaches route_a -> generate"])
+def test_answer_relations_name_references_and_the_grade_is_unchanged(graph, question: str) -> None:
+    block = query(graph, question)["answer"]
+    assert block["relations"] == ["calls", "references"]
+    # `references` has no health cell, so it cannot move the grade.
+    assert block["grade"] == "decision_grade"
+    assert "references" not in block["health"]
+
+
+def test_a_reaches_hop_says_how_it_is_reached(graph) -> None:
+    out = query(graph, "reaches route_a -> generate")
+    assert [hop.get("via") for hop in out["path"]] == [None, ["references"]]
+    assert CODE in {c["code"] for c in out["answer"]["caveats"]}
+    assert out["answer"]["value_references"] == 1
+
+
+def test_a_reaches_path_of_calls_only_carries_no_disclosure(graph) -> None:
+    out = query(graph, "reaches warm -> generate")
+    assert [hop.get("via") for hop in out["path"]] == [None, ["calls"]]
+    assert CODE not in {c["code"] for c in out["answer"]["caveats"]}
+    assert out["answer"]["value_references"] == 0
+
+
+def test_a_reaches_hop_both_called_and_passed_is_not_counted(graph) -> None:
+    # route_d calls `generate` AND passes it: the hop is a call, so it is not
+    # reached ONLY through `references`.
+    out = query(graph, "reaches route_d -> generate")
+    assert out["path"][1]["via"] == ["calls", "references"]
+    assert out["answer"]["value_references"] == 0
+
+
 def test_an_answer_with_value_references_says_so_and_keeps_its_grade(graph) -> None:
     block = query(graph, "callers generate")["answer"]
     assert CODE in {c["code"] for c in block["caveats"]}
