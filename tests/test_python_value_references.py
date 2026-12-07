@@ -664,3 +664,97 @@ def test_a_plain_function_carries_no_evidence_and_no_node_or_edge_is_added(tmp_p
     assert {n["id"].split("_", 1)[-1] for n in registered.nodes if n["kind"] != "file"} == {
         n["id"].split("_", 1)[-1] for n in plain.nodes if n["kind"] != "file"
     }
+
+
+# --- the caveat swap -------------------------------------------------------------
+
+NEW = "python-indirect-invocation-unmodelled"
+OLD = "python-callback-registration"
+
+
+def _codes(block: dict) -> set[str]:
+    return {c["code"] for c in block["caveats"]}
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["callers start", "calls watchdog", "reaches start -> warm", "path start -> warm",
+     "depends-on watchdog"],
+)
+def test_an_empty_python_answer_carries_the_successor_and_never_the_retired_code(
+    graph, question: str
+) -> None:
+    out = query(graph, question)
+    assert out.get("total", 0) == 0 or out.get("error_code") == "no_path"
+    block = out["answer"]
+    assert block["languages"] == ["python"]
+    assert NEW in _codes(block)
+    assert OLD not in _codes(block)
+
+
+@pytest.fixture()
+def registered(tmp_path: Path):
+    result = _one_file(
+        tmp_path,
+        "from web import app\n\n@app.route('/')\ndef handler():\n    pass\n\n"
+        "def caller():\n    handler()\n",
+    )
+    return build_graph(result.nodes, result.edges)
+
+
+def test_a_non_empty_answer_for_a_decorated_function_carries_it_with_counts(registered) -> None:
+    out = query(registered, "callers handler")
+    assert out["total"] == 1
+    block = out["answer"]
+    assert NEW in _codes(block)
+    assert block["unmodelled_invocations"] == {"decorator": 1}
+    # Disclosed, not capped: the answer it found is right as far as it goes.
+    assert block["grade"] == "decision_grade"
+
+
+def test_a_non_empty_answer_without_evidence_carries_neither(graph) -> None:
+    block = query(graph, "callers generate")["answer"]
+    assert NEW not in _codes(block) and OLD not in _codes(block)
+    assert "unmodelled_invocations" not in block
+
+
+def test_a_failed_evidence_count_over_discloses(graph, monkeypatch) -> None:
+    expected = query(graph, "callers generate")["answer"]
+
+    def boom(*_a: object, **_k: object) -> dict[str, int]:
+        raise RuntimeError("count failed")
+
+    monkeypatch.setattr(query_module, "_unmodelled_invocations", boom)
+    block = query(graph, "callers generate")["answer"]
+    assert NEW in _codes(block)
+    assert block["unmodelled_invocations"] is None
+    assert block["grade"] == expected["grade"]
+
+
+def test_python_and_typescript_empty_answers_name_their_own_construct(graph) -> None:
+    from graphite.answer_contract import UNVERIFIED_EMPTY, empty_marker
+
+    python_marker = empty_marker(query(graph, "callers start")["answer"])
+    assert "getattr" in python_marker and "UNVERIFIED" in python_marker
+    assert python_marker != UNVERIFIED_EMPTY
+    g = build_graph(
+        [
+            {"id": "a_main", "kind": "function", "name": "main", "source_file": "a.ts"},
+            {"id": "b_helper", "kind": "function", "name": "helper", "source_file": "b.ts"},
+        ],
+        [{"source": "a_main", "target": "b_helper", "relation": "calls", "source_file": "a.ts"}],
+    )
+    assert empty_marker(query(g, "callers main")["answer"]) == UNVERIFIED_EMPTY
+
+
+def test_the_successor_is_open_debt_and_the_retired_code_is_not_active() -> None:
+    from graphite.answer_contract import active_caveats
+
+    (old,) = [e for e in CAVEAT_REGISTRY if e["code"] == OLD]
+    assert old.get("retired_by")
+    (new,) = [e for e in CAVEAT_REGISTRY if e["code"] == NEW]
+    assert "kind" not in new and new["since"] == old["retired_by"]
+    assert NEW in {e["code"] for e in active_caveats()}
+    assert OLD not in {e["code"] for e in active_caveats()}
+    report = debt_report(as_of=date(2027, 1, 1))
+    assert NEW in {item["code"] for item in report["open"]}

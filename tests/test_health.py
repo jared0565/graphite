@@ -439,7 +439,9 @@ def test_cmd_impact_prints_epistemology_on_empty(capsys, monkeypatch):
     # keeps its own empty text ("through bound edges") rather than
     # `empty_marker`, so what carries the round-55 warning here is the
     # conditional caveat -- which must actually reach the printed output.
-    assert "produces no call edge" in out
+    # Since #182 that is `python-indirect-invocation-unmodelled`, the
+    # successor of the retired `python-callback-registration`.
+    assert "may be invoked in ways that make no edge" in out
 
 
 def test_cmd_impact_human_advisory_line_on_nonempty_degraded(capsys, monkeypatch):

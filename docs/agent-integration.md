@@ -265,6 +265,21 @@ this answer actually walked, not the whole graph:
   not lower the grade: the rows are correct. Not modelled, and so still
   missing from an answer: `self.method` and `obj.method` passed as values,
   decorator registration (`@app.route(...)`), and classes passed as values.
+- `unmodelled_invocations`, on a Python `callers` answer about a function
+  that may be invoked in a way that makes no edge — how many of the answered
+  functions carry each reason: `decorator` (decorated by anything other than
+  `staticmethod`, `classmethod`, `property` and its accessors,
+  `abstractmethod`, `overload`, `override`, `functools.wraps`, `cache`,
+  `lru_cache`, `cached_property` or a context-manager decorator), and
+  `method-value` (passed on as `self.X`, `cls.X` or `C.X` inside its own
+  class), and `refused-value` (a value use of it that could not be kept as
+  an edge, such as `x = partial(x, ...)`). `null` means it could not be
+  counted. Where it is present, and on every EMPTY Python answer over
+  `calls`, the caveat `python-indirect-invocation-unmodelled` says the list
+  may be short. It does not lower a non-empty answer's grade. It replaces
+  `python-callback-registration`, retired on 2026-12-07: a function passed by
+  its bare name to a registrar is now a `references` row, so that summary is
+  no longer true. A retired code is never emitted again and never reused.
 
 The block may be absent (fail-open); treat absence as "no scoped signal —
 fall back to resolution_health".

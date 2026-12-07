@@ -22,8 +22,9 @@ from graphite.answer_contract import (
     GRADE_DECISION,
     GRADE_INCONCLUSIVE,
     INCONCLUSIVE_EMPTY,
-    UNVERIFIED_EMPTY,
+    NON_DETECTION_REASONS,
     empty_marker,
+    unverified_empty,
 )
 from graphite.graph import build_graph
 from graphite.natural_query import answer_natural
@@ -110,7 +111,8 @@ def test_no_path_over_healthy_cells_is_advisory_and_not_decision_grade(question:
     assert out["answer"]["grade"] == GRADE_ADVISORY
     assert out["inconclusive"] is False
     assert out["answer"]["empty_meaning"] == meaning
-    assert empty_marker(out["answer"]) == UNVERIFIED_EMPTY
+    # Python names its own residual constructs (#182).
+    assert empty_marker(out["answer"]) == unverified_empty(NON_DETECTION_REASONS["calls"]["python"])
 
 
 def test_the_healthy_fixture_can_grade_decision_grade() -> None:
