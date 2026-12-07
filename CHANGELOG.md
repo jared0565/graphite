@@ -49,6 +49,21 @@ machine-checkable identity; the version is for humans.
   row does, and the `python-value-reference` disclosure and
   `value_references` count now appear on a `reaches` answer when a hop is
   reached only through a value reference (#182).
+- **`python-callback-registration` is retired; `python-indirect-invocation-unmodelled`
+  replaces it.** The first retirement of a caveat code that shipped in a 1.x
+  release. Its summary said a function passed as a value to a registrar
+  makes no edge, which stopped being true when 1.10.0 made bare-name
+  registrations `references` edges, and a published code's meaning never
+  changes. The successor names what is still unmodelled: a registering
+  decorator, a method handed on as `self.X`, `cls.X` or `C.X`, a value use
+  that could not be kept, `getattr`, a dynamic import. It fires on every
+  empty Python answer over `calls`, as its predecessor did, and also on a
+  NON-EMPTY `callers` answer about a function the extractor marked: such a
+  function's Python nodes carry `unmodelled_invocation` (`decorator`,
+  `method-value`, `refused-value`), and the answer counts them in
+  `unmodelled_invocations`. A non-empty answer is not capped for it. The
+  "UNVERIFIED" line of an empty Python answer now names those constructs;
+  other languages keep their wording (#182).
 
 **The publish workflow holds each credential only where it is used.** One job
 held `id-token: write` (the PyPI Trusted Publishing credential) and

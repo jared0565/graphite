@@ -110,6 +110,23 @@ def _value_reference_count(g: nx.DiGraph, node_id: str, incoming: bool) -> int:
     return sum(1 for data in edges if "references" in edge_relations(data))
 
 
+#: Verbs whose answer is about who invokes the target: evidence that the target
+#: is invoked in a way that makes no edge means their rows may be missing.
+#: Not `calls`: how X is invoked says nothing about what X calls.
+_UNMODELLED_INVOCATION_VERBS: frozenset[str] = frozenset({"callers"})
+
+
+def _unmodelled_invocations(g: nx.DiGraph, seeds: list[str | None]) -> dict[str, int]:
+    """How many of the answered nodes carry each `unmodelled_invocation` reason (#182)."""
+    counts: dict[str, int] = {}
+    for node_id in seeds:
+        if node_id is None or node_id not in g:
+            continue
+        for reason in g.nodes[node_id].get("unmodelled_invocation") or ():
+            counts[reason] = counts.get(reason, 0) + 1
+    return dict(sorted(counts.items()))
+
+
 def _verb_callers(g: nx.DiGraph, inputs: list[str], options: dict[str, Any]) -> dict[str, Any]:
     return _capped_edge_listing(g, inputs[0], options, key="callers", incoming=True)
 
@@ -478,6 +495,16 @@ def execute_plan(g: nx.DiGraph, plan: object) -> dict[str, Any]:
                     value_references = _VALUE_REFERENCE_VERBS[spec.name](g, result)
                 except Exception:
                     value_references = None
+            evidenced = spec.name in _UNMODELLED_INVOCATION_VERBS and not is_error
+            unmodelled: dict[str, int] | None = {}
+            if evidenced:
+                # Its own guard, for the reason the count above has one: a
+                # missing disclosure reads as "nothing unmodelled". None is
+                # disclosed, not dropped.
+                try:
+                    unmodelled = _unmodelled_invocations(g, seeds)
+                except Exception:
+                    unmodelled = None
             block = build_answer_block(
                 g,
                 relations=spec.relations,
@@ -488,6 +515,8 @@ def execute_plan(g: nx.DiGraph, plan: object) -> dict[str, Any]:
                 targets=seeds,
                 counts_value_references=counted,
                 value_references=value_references,
+                counts_unmodelled_invocations=evidenced,
+                unmodelled_invocations=unmodelled,
             )
             if block is not None:
                 envelope["answer"] = block

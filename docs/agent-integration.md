@@ -246,8 +246,10 @@ this answer actually walked, not the whole graph:
   assignment, a return, a container element) is a `references` row: it
   hands `f` on and does not run it at that site.
 - `sites`, on each row of `callers` and `calls` — the line numbers of the
-  sites, per way the row is reached, in the row's `source_file`:
-  `{"calls": [12], "references": [40, 41]}`. Numerically ordered, at most
+  sites, per way the row is reached: `{"calls": [12], "references": [40, 41]}`.
+  The lines are in the file of the function that makes the call or passes
+  the value: on `callers`, the row's own `source_file`; on `calls`, the
+  queried function's file, NOT the row's (the row is the callee). Numerically ordered, at most
   20 per relation; `sites_total` (`{"references": 57}`) is present only for
   a relation whose list stops at 20, and gives the full count. A graph built
   by 1.10 or earlier records no lines, and its rows list none
@@ -265,6 +267,24 @@ this answer actually walked, not the whole graph:
   not lower the grade: the rows are correct. Not modelled, and so still
   missing from an answer: `self.method` and `obj.method` passed as values,
   decorator registration (`@app.route(...)`), and classes passed as values.
+- `unmodelled_invocations`, on a Python `callers` answer about a function
+  that may be invoked in a way that makes no edge — how many of the answered
+  functions carry each reason: `decorator` (decorated by anything other than
+  `staticmethod`, `classmethod`, `property` and its accessors,
+  `abstractmethod`, `overload`, `override`, `functools.wraps`, `cache`,
+  `lru_cache`, `cached_property` or a context-manager decorator; a bare
+  name counts as one of these only when it is the builtin or comes from
+  `functools`, `abc`, `typing`, `typing_extensions` or `contextlib`, so a
+  `wraps` imported from anywhere else is a decorator that may register), and
+  `method-value` (passed on as `self.X`, `cls.X` or `C.X` inside its own
+  class), and `refused-value` (a value use of it that could not be kept as
+  an edge, such as `x = partial(x, ...)`). `null` means it could not be
+  counted. Where it is present, and on every EMPTY Python answer over
+  `calls`, the caveat `python-indirect-invocation-unmodelled` says the list
+  may be short. It does not lower a non-empty answer's grade. It replaces
+  `python-callback-registration`, retired on 2026-12-07: a function passed by
+  its bare name to a registrar is now a `references` row, so that summary is
+  no longer true. A retired code is never emitted again and never reused.
 
 The block may be absent (fail-open); treat absence as "no scoped signal —
 fall back to resolution_health".

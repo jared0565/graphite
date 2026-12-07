@@ -262,11 +262,12 @@ def test_an_empty_callers_answer_gives_both_reasons_the_pick_first() -> None:
     assert out["total"] == 0
     marker = empty_marker(out["answer"])
     assert marker.startswith("none found — UNVERIFIED: the name matched more than one spelling")
-    assert marker.index("more than one spelling") < marker.index("callback-registered")
+    # The Python reason names the indirect invocations still unmodelled (#182).
+    assert marker.index("more than one spelling") < marker.index("invokes it indirectly")
 
     plain = empty_marker(query(_graph(), "callers quiet")["answer"])
     assert "more than one spelling" not in plain
-    assert "callback-registered" in plain
+    assert "invokes it indirectly" in plain
 
 
 # ------------------------------------------------------- `context` and `impact` --

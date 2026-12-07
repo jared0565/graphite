@@ -40,6 +40,8 @@ UNRESOLVED_IMPORT_REASON = (
 )
 
 
+INDIRECT_INVOCATION_CODE = "python-indirect-invocation-unmodelled"
+
 UNRESOLVED_ASSET_CODE = "html-asset-reference-unresolved"
 
 #: Why an empty answer under that caveat is not proof.
@@ -234,6 +236,12 @@ CAVEAT_REGISTRY: tuple[dict[str, Any], ...] = (
             "result may be wrong -- confirm with grep before treating it as dead"
         ),
         "since": "2026-08-06",
+        # Retired by #182: bare-name registrations (`Timer(5, f)`,
+        # `atexit.register(f)`, `Thread(target=f)`) are `references` edges
+        # since 1.10.0, so the summary is no longer true. A published code's
+        # meaning never changes, so the residual has a code of its own:
+        # `python-indirect-invocation-unmodelled`, below.
+        "retired_by": "2026-12-07",
         # The first CONDITIONAL caveat. Every other entry is a scope
         # disclosure -- true of the relation x language, regardless of what
         # this particular answer found -- which means it cannot discriminate a
@@ -243,6 +251,30 @@ CAVEAT_REGISTRY: tuple[dict[str, Any], ...] = (
         # trains readers to ignore caveats, so a hedge that is meant to be
         # ACTED on has to be absent when it does not apply.
         "only_when_empty": True,
+    },
+    {
+        "code": INDIRECT_INVOCATION_CODE,
+        "relations": ("calls",),
+        "languages": ("python",),
+        "summary": (
+            "this function may be invoked in ways that make no edge -- a decorator that "
+            "registers it, a `self.method` value, a value use that could not be bound, "
+            "`getattr` or a dynamic import -- so its callers may be missing from this "
+            "answer; see `unmodelled_invocations` and confirm with grep"
+        ),
+        "since": "2026-12-07",
+        # #182, the successor of `python-callback-registration`. CONDITIONAL:
+        # emitted on an EMPTY answer, where these are the likely reasons for
+        # "none", AND on a `callers` answer about a function the extractor
+        # marked `unmodelled_invocation` (a registering decorator, a method
+        # handed on as `self.X`, a value use it refused), where the list may
+        # be short however healthy its cells. The counts per reason are in
+        # `answer.unmodelled_invocations`, so this summary stays fixed.
+        #
+        # A blind spot, not a disclosure: what it describes is missing, so
+        # `graphite debt` lists it. It does not cap a non-empty answer; the
+        # empty-answer `advisory` cap of `NON_DETECTION_RELATIONS` stays.
+        "only_when_indirect_invocation": True,
     },
     {
         "code": "python-value-reference",
@@ -559,12 +591,32 @@ NON_DETECTION_RELATIONS: dict[str, frozenset[str] | None] = {
     "imports": frozenset({"javascript", "typescript"}),
 }
 
-#: Why an absence in this relation is not proof. Reaches the human listing, so
-#: it names the construct a reader can go and grep for.
-NON_DETECTION_REASONS = {
-    "calls": "a callback-registered caller emits no edge",
-    "imports": "a dynamic `require(expr)` or `import()` emits no import edge",
+#: Why an absence in this relation is not proof, by relation and then by
+#: language (`"*"` for any language not named). Reaches the human listing, so
+#: it names the construct a reader can go and grep for. Python's names what is
+#: still unmodelled since bare-name registration became an edge (#182); the
+#: `"*"` wording is the published shape of round 55 and stays as it is.
+NON_DETECTION_REASONS: dict[str, dict[str, str]] = {
+    "calls": {
+        "*": "a callback-registered caller emits no edge",
+        "python": (
+            "a caller that invokes it indirectly (a decorator registration, a "
+            "`self.method` value, `getattr`, a dynamic import) emits no edge"
+        ),
+    },
+    "imports": {"*": "a dynamic `require(expr)` or `import()` emits no import edge"},
 }
+
+
+def non_detection_reasons(relation: str, languages: Iterable[str]) -> list[str]:
+    """The distinct reasons an absence in `relation` is not proof, for these languages."""
+    by_language = NON_DETECTION_REASONS[relation]
+    reasons: list[str] = []
+    for language in sorted(set(languages)) or ["*"]:
+        reason = by_language.get(language, by_language["*"])
+        if reason not in reasons:
+            reasons.append(reason)
+    return reasons
 
 
 def non_detecting_relations(
@@ -608,7 +660,7 @@ def unverified_empty(reason: str) -> str:
 
 #: The `calls` wording, kept as a module constant because it is the published
 #: shape round 55 introduced and is asserted verbatim.
-UNVERIFIED_EMPTY = unverified_empty(NON_DETECTION_REASONS["calls"])
+UNVERIFIED_EMPTY = unverified_empty(NON_DETECTION_REASONS["calls"]["*"])
 
 
 def is_degraded(block: dict[str, Any] | None) -> bool:
@@ -678,10 +730,13 @@ def empty_marker(block: dict[str, Any] | None) -> str:
         # Name the construct that went undetected, not just "unverified" -- the
         # reader's next action is a grep, and which one depends on whether the
         # missing edge is a callback registration or a `require()`.
-        triggered = non_detecting_relations(
-            block.get("relations", ()), block.get("languages", ())
-        )
-        reasons = [NON_DETECTION_REASONS[r] for r in triggered]
+        languages = block.get("languages", ())
+        triggered = non_detecting_relations(block.get("relations", ()), languages)
+        reasons: list[str] = []
+        for relation in triggered:
+            for reason in non_detection_reasons(relation, languages):
+                if reason not in reasons:
+                    reasons.append(reason)
         # The pick leads: an answer for another symbol is the likelier cause of
         # "none", and it is the only cause where the relation has no
         # non-detection class (`imported-by` on Python).
@@ -720,8 +775,17 @@ def build_answer_block(
     targets: Iterable[str | None] = (),
     counts_value_references: bool = False,
     value_references: int | None = None,
+    counts_unmodelled_invocations: bool = False,
+    unmodelled_invocations: dict[str, int] | None = None,
 ) -> dict[str, Any] | None:
     """The `answer` block for one graph answer, or None (fail-open).
+
+    ``counts_unmodelled_invocations`` says the verb's answer is about who
+    invokes its target (`callers`), and ``unmodelled_invocations`` how many of
+    the targets carry each `unmodelled_invocation` reason: None where it could
+    not be counted. A Python answer with any, or not counted, carries the
+    counts and `python-indirect-invocation-unmodelled`; so does every EMPTY
+    Python answer over `calls`, counted or not (#182).
 
     ``counts_value_references`` says the verb lists call/reference rows, and
     ``value_references`` how many of them are Python value references: None
@@ -797,6 +861,12 @@ def build_answer_block(
         has_value_references = (
             counts_value_references and "python" in language_set and value_references != 0
         )
+        # Not counted (None) is disclosed like a positive count, as above.
+        has_indirect_invocations = counts_unmodelled_invocations and unmodelled_invocations != {}
+        indirect_invocation = (
+            "python" in language_set and "calls" in relation_set
+            and (empty or has_indirect_invocations)
+        )
         if degraded or unmeasured:
             grade = GRADE_INCONCLUSIVE if empty else GRADE_ADVISORY
         elif undetectable_absence or case_ambiguous or import_unresolved or asset_unresolved:
@@ -823,6 +893,8 @@ def build_answer_block(
                 if e.get("only_when_asset_unresolved")
                 else has_value_references
                 if e.get("only_when_value_reference")
+                else indirect_invocation
+                if e.get("only_when_indirect_invocation")
                 else relation_set.intersection(e["relations"])
                 and language_set.intersection(e["languages"])
                 # A conditional caveat is emitted only where it applies, so its
@@ -844,6 +916,8 @@ def build_answer_block(
             # Python alone: no other language's value uses are modelled, and a
             # 0 on such an answer would read as "none" where it means "not looked for".
             block["value_references"] = value_references
+        if "python" in language_set and has_indirect_invocations:
+            block["unmodelled_invocations"] = unmodelled_invocations
         return block
     except Exception:
         return None

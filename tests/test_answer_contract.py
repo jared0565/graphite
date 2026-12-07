@@ -153,8 +153,11 @@ def test_the_callback_caveat_discriminates_where_the_blanket_one_cannot():
     codes_empty = {c["code"] for c in empty["caveats"]}
     codes_found = {c["code"] for c in found["caveats"]}
 
-    assert "python-callback-registration" in codes_empty
-    assert "python-callback-registration" not in codes_found
+    # #182 retired `python-callback-registration` for this successor, which
+    # keeps the same rule on an answer that says nothing about evidence.
+    assert "python-indirect-invocation-unmodelled" in codes_empty
+    assert "python-indirect-invocation-unmodelled" not in codes_found
+    assert "python-callback-registration" not in codes_empty | codes_found
     # The blanket caveat stays on both on purpose: it is a SCOPE disclosure,
     # not a hedge on the result, and dropping it would lose that disclosure.
     assert "python-dynamic-dispatch" in codes_empty & codes_found
@@ -352,7 +355,9 @@ def test_registry_initial_entries():
     codes = {e["code"] for e in active_caveats()}
     assert codes == {
         "python-dynamic-dispatch",
-        "python-callback-registration",
+        # #182: the successor of `python-callback-registration`, retired that
+        # day because bare-name registrations had become `references` edges.
+        "python-indirect-invocation-unmodelled",
         # #49 retired all three JavaScript entries on re-measured evidence --
         # the two declared that morning plus `ts-destructured-locals-unbound`
         # from 2026-07-27 -- and left two narrower ones behind: the dynamic
@@ -607,13 +612,21 @@ def test_empty_marker_echoes_an_unverifiable_absence():
     unmeasured cells), and collapsing the two would report a good measurement
     as a failed one.
     """
-    from graphite.answer_contract import INCONCLUSIVE_EMPTY, UNVERIFIED_EMPTY, empty_marker
+    from graphite.answer_contract import (
+        INCONCLUSIVE_EMPTY,
+        NON_DETECTION_REASONS,
+        UNVERIFIED_EMPTY,
+        empty_marker,
+        unverified_empty,
+    )
 
     g = _graph_ratio(".py", 10, 0)
     healthy_empty = build_answer_block(g, relations=("calls",), languages=["python"], total=0)
 
     assert healthy_empty["grade"] == GRADE_ADVISORY
-    assert empty_marker(healthy_empty) == UNVERIFIED_EMPTY
+    # A Python answer names Python's own residual constructs (#182); the
+    # round-55 wording stays the one every other language reads.
+    assert empty_marker(healthy_empty) == unverified_empty(NON_DETECTION_REASONS["calls"]["python"])
     assert empty_marker(healthy_empty) != INCONCLUSIVE_EMPTY
     assert "none found" in UNVERIFIED_EMPTY, "the listing still has to read as a listing"
 
