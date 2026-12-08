@@ -15,6 +15,26 @@ machine-checkable identity; the version is for humans.
 
 ## [Unreleased]
 
+### Fixed
+
+Three minors deferred by #182's final review:
+
+- **An unresolved Python import merged under a `calls` on the same node pair
+  is read again.** The answer contract read `unresolved_module` and
+  `source_file` from the edge's top level, which on a merged edge is the
+  first-sorted relation's (`calls`), so such an import never earned its
+  caveat. It now reads the `imports` relation's own attributes.
+- **A damaged `by_relation` in `graph.json` no longer raises from
+  `callers`/`calls`.** A slice that is not a mapping (null, a list) raised
+  `AttributeError` outside the answer's fail-open guard; it now answers as
+  no attributes (that relation lists no `sites`), and a `by_relation` that
+  is not a mapping is read as an older build's edge.
+- **`@final` and `@abstractproperty` no longer count as decorators that may
+  register a function** (`unmodelled_invocations`). Both hand back the
+  function they decorate; like the others they count as transparent only
+  when spelled `typing.final` / `abc.abstractproperty` or imported from the
+  standard library.
+
 ## [1.11.0] — 2026-12-08
 
 A minor release: `callers` and `calls` rows say on which lines, answers name

@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from graphite import graph as graph_module
 from graphite.graph import build_graph
 from graphite.health import resolution_health
@@ -72,6 +74,39 @@ def test_an_edge_from_an_older_build_reads_its_top_level_attributes() -> None:
     data = {"relation": "calls", "relations": ["calls", "references"], "confidence": "X"}
     assert _attrs(data, "references") == data
     assert _attrs(data, "imports") == {}
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        {"references": None},
+        {"references": ["L5"]},
+        ["calls", "references"],
+    ],
+    ids=["null slice", "list slice", "list in place of the map"],
+)
+def test_a_damaged_by_relation_answers_without_raising(damage: Any) -> None:
+    """graph.json is read back from disk and can be hand-edited or damaged. A
+    slice that is not a mapping raised AttributeError from `query._row`, outside
+    the answer's fail-open guard (deferred minor 2 of #182's final review). A
+    damaged slice answers as no attributes; a damaged map as an older build."""
+    calls = _edge("calls", "LOCAL_CALL", 3)
+    calls["sites"] = [3]
+    g = build_graph(
+        [_node("a"), _node("b")], [calls, _edge("references", "PY_VALUE_REFERENCE", 5)]
+    )
+    data = g["a"]["b"]
+    if isinstance(damage, dict):
+        data["by_relation"].update(damage)
+    else:
+        data["by_relation"] = damage
+
+    for relation in ("calls", "references"):
+        assert isinstance(_attrs(data, relation), dict)
+    (row,) = query(g, "callers b")["callers"]
+    assert row["via"] == ["calls", "references"]
+    if isinstance(damage, dict):
+        assert row["sites"] == {"calls": [3], "references": []}
 
 
 def test_stats_counts_every_relation_of_a_merged_edge() -> None:

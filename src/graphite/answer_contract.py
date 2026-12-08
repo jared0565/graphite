@@ -15,6 +15,7 @@ from typing import Any, Iterable, Sequence
 
 import networkx as nx
 
+from .graph import relation_attrs
 from .health import RESOLUTION_HEALTHY_RATIO, _edge_language, is_placeholder, resolution_health
 
 ANSWER_SCHEMA = 1
@@ -115,10 +116,13 @@ def unresolved_import_touches(g: nx.DiGraph, targets: Iterable[str | None]) -> b
     for source_file in files:
         runs |= _module_runs(source_file)
     for _u, v, data in g.edges(data=True):
-        module = data.get("unresolved_module")
+        # The import's own attributes: merged under a `calls` on the same pair,
+        # the top-level ones are the call's (#182).
+        own = relation_attrs(data, "imports")
+        module = own.get("unresolved_module")
         if not isinstance(module, str) or not module or not is_placeholder(g.nodes[v]):
             continue
-        if data.get("source_file") in files:
+        if own.get("source_file") in files:
             return True
         segments = module.split(".")
         if any(".".join(segments[:end]) in runs for end in range(1, len(segments) + 1)):

@@ -537,6 +537,35 @@ def test_an_edge_bound_to_a_definition_is_not_an_unresolved_import():
     assert unresolved_import_touches(g, ["target"]) is False
 
 
+def test_an_unresolved_import_merged_under_a_call_is_still_read():
+    """A `calls` and an `imports` on one node pair merge into one edge whose
+    TOP-LEVEL attributes are the first-sorted relation's: `calls`. The import's
+    `unresolved_module` and `source_file` then live only in
+    `by_relation["imports"]` (#182), and a top-level read misses them (deferred
+    minor 1 of #182's final review)."""
+    from graphite.answer_contract import unresolved_import_touches
+    from graphite.graph import build_graph
+
+    g = build_graph(
+        [
+            {"id": "importer", "kind": "file", "source_file": "tests/test_it.py"},
+            {"id": "target", "kind": "file", "source_file": "tests/golden.py"},
+            {"id": "golden", "kind": "unknown", "source_file": "lib/golden.py"},
+        ],
+        [
+            {"source": "importer", "target": "golden", "relation": "calls",
+             "source_file": "lib/elsewhere.py"},
+            {"source": "importer", "target": "golden", "relation": "imports",
+             "source_file": "tests/test_it.py", "unresolved_module": "golden"},
+        ],
+    )
+    data = g["importer"]["golden"]
+    assert data["relation"] == "calls" and "unresolved_module" not in data  # the shape
+
+    assert unresolved_import_touches(g, ["target"]) is True  # named by the module
+    assert unresolved_import_touches(g, ["importer"]) is True  # written in its file
+
+
 @pytest.mark.parametrize("module", [None, "", 7, ["golden"]])
 def test_an_unresolved_module_that_is_not_a_name_names_nothing(module):
     """Only a non-empty string is a module name."""
