@@ -60,10 +60,10 @@ env:
   # build with the pins in release-build-constraints.txt) and the maintainer's
   # local build with the same pins. A digest taken from only one of them is a
   # single source agreeing with itself.
-  APPROVED_VERSION: "1.10.0"
-  APPROVED_COMMIT: "071e75d0bdc4e82c36c9d924eb1eb07d767fdfa2"
-  WHEEL_SHA256: "de11e928af9011190ff6cda1043ac20df9798a0cab8dabc58e0c089972590bb7"
-  SDIST_SHA256: "2ecd5d495dec9b7197025a67d1463dced00303d59ebce941c8f75aa44452ef09"
+  APPROVED_VERSION: "1.11.0"
+  APPROVED_COMMIT: "7fa8c4d649d888b98949ebef76b192a9891a01f1"
+  WHEEL_SHA256: "82dc952a2f2b38b3f98ca447069f5e47f553f58728b1393def96e8f723526483"
+  SDIST_SHA256: "8db7facde29875ffb500931ff85ebb83ad66fc98648439939e4119d1ab007e27"
 
 jobs:
   build:
