@@ -241,7 +241,7 @@ CAVEAT_REGISTRY: tuple[dict[str, Any], ...] = (
         # since 1.10.0, so the summary is no longer true. A published code's
         # meaning never changes, so the residual has a code of its own:
         # `python-indirect-invocation-unmodelled`, below.
-        "retired_by": "2026-12-07",
+        "retired_by": "2026-12-08",
         # The first CONDITIONAL caveat. Every other entry is a scope
         # disclosure -- true of the relation x language, regardless of what
         # this particular answer found -- which means it cannot discriminate a
@@ -262,7 +262,7 @@ CAVEAT_REGISTRY: tuple[dict[str, Any], ...] = (
             "`getattr` or a dynamic import -- so its callers may be missing from this "
             "answer; see `unmodelled_invocations` and confirm with grep"
         ),
-        "since": "2026-12-07",
+        "since": "2026-12-08",
         # #182, the successor of `python-callback-registration`. CONDITIONAL:
         # emitted on an EMPTY answer, where these are the likely reasons for
         # "none", AND on a `callers` answer about a function the extractor

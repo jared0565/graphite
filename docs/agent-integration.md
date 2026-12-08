@@ -282,7 +282,7 @@ this answer actually walked, not the whole graph:
   counted. Where it is present, and on every EMPTY Python answer over
   `calls`, the caveat `python-indirect-invocation-unmodelled` says the list
   may be short. It does not lower a non-empty answer's grade. It replaces
-  `python-callback-registration`, retired on 2026-12-07: a function passed by
+  `python-callback-registration`, retired on 2026-12-08: a function passed by
   its bare name to a registrar is now a `references` row, so that summary is
   no longer true. A retired code is never emitted again and never reused.
 
