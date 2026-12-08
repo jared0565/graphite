@@ -15,6 +15,17 @@ machine-checkable identity; the version is for humans.
 
 ## [Unreleased]
 
+## [1.11.1] — 2026-12-08
+
+A patch release: five fixes, no field, command, option or exit code changed
+(`docs/compatibility.md`: fixes are patches). The one dependency change
+narrows `tree-sitter` to `<0.27`: an install that already holds 0.27.0
+should upgrade with dependencies, or pin `tree-sitter<0.27`, so that pip
+moves it back. The decorator fix changes
+extraction, so the engine fingerprint moves and supervised graphs re-extract
+once. `DOC_VERSION` is unchanged at 16: `init` writes the same text, with LF
+line endings on Windows.
+
 ### Fixed
 
 - **`tree-sitter` is capped below 0.27 (#194).** On 0.27.0, the current PyPI
