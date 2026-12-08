@@ -15,6 +15,14 @@ machine-checkable identity; the version is for humans.
 
 ## [Unreleased]
 
+## [1.11.1] — 2026-12-08
+
+A patch release: four fixes, no field, command, option or exit code changed
+(`docs/compatibility.md`: fixes are patches). The decorator fix changes
+extraction, so the engine fingerprint moves and supervised graphs re-extract
+once. `DOC_VERSION` is unchanged at 16: `init` writes the same text, with LF
+line endings on Windows.
+
 ### Fixed
 
 - **`init` writes `.mcp.json` and `.vscode/tasks.json` with LF line endings
