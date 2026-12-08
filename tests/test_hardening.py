@@ -1450,3 +1450,19 @@ def test_the_sdist_ships_what_the_shipped_tests_reach_for() -> None:
         f"the sdist ships {sorted(covered & repository_only)}, which "
         "repository_only declares it deliberately does not carry"
     )
+
+
+def test_tree_sitter_is_capped_below_the_release_that_truncates_builds() -> None:
+    """#194: on tree-sitter 0.27.0 a build silently loses most definitions, a
+    different set each run, and exits 0 -- and CI installed 0.27.0 and passed,
+    so nothing else in the suite sees it. Until #194's completeness test exists
+    the cap is the only guard; removing it must be a deliberate edit here."""
+    import tomllib
+
+    root = Path(__file__).parents[1]
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    (spec,) = [
+        d for d in project["dependencies"]
+        if d.replace("_", "-").split(">")[0].split("<")[0].split("=")[0].strip() == "tree-sitter"
+    ]
+    assert "<0.27" in spec.replace(" ", ""), spec
