@@ -17,6 +17,14 @@ machine-checkable identity; the version is for humans.
 
 ### Fixed
 
+- **`tree-sitter` is capped below 0.27 (#194).** On 0.27.0, the current PyPI
+  release, a build silently loses most of a repository's definitions -- a
+  different set each run -- and still exits 0. The dependency read
+  `tree-sitter>=0.23`, so every fresh install, 1.11.0's included, resolved
+  0.27.0; CI did too and passed. Measured on graphite's own repo: 43 to 85 of
+  322 files kept their definitions on 0.27.0, against all 322, byte-identical
+  across builds, on 0.25.2, 0.26.0 and 0.26.1. The cause and a build that
+  reports lost files are still open in #194.
 - **`init` writes `.mcp.json` and `.vscode/tasks.json` with LF line endings
   on Windows.** Both are committed in consumer repos, and both were written
   in text mode with the platform default, so Windows produced CRLF against an
