@@ -561,7 +561,9 @@ def test_a_registering_decorator_is_evidence(tmp_path: Path, decorator: str) -> 
     ["@staticmethod", "@classmethod", "@property", "@x.setter", "@x.getter", "@x.deleter",
      "@functools.wraps(f)", "@lru_cache(maxsize=1)", "@functools.lru_cache", "@functools.cache",
      "@contextlib.contextmanager", "@contextlib.asynccontextmanager", "@typing.override",
-     "@typing.overload", "@functools.cached_property"],
+     "@typing.overload", "@functools.cached_property",
+     # Deferred minor 3 of #182's final review: both return the function.
+     "@typing.final", "@typing_extensions.final", "@abc.abstractproperty"],
 )
 def test_a_transparent_decorator_is_not(tmp_path: Path, decorator: str) -> None:
     result = _one_file(tmp_path, DECORATED.format(decorator=decorator))
@@ -770,9 +772,10 @@ def test_the_successor_is_open_debt_and_the_retired_code_is_not_active() -> None
         "from myapp import property\n\n@property\ndef handler():\n    pass\n",
         "def cache(f):\n    return f\n\n@cache\ndef handler():\n    pass\n",
         "from myapp import *\n\n@wraps\ndef handler():\n    pass\n",
+        "from myapp import final\n\n@final\ndef handler():\n    pass\n",
     ],
     ids=["wraps from elsewhere", "cache from elsewhere", "property rebound", "a local cache",
-         "wraps from a star import"],
+         "wraps from a star import", "final from elsewhere"],
 )
 def test_a_transparent_name_bound_to_something_else_is_evidence(tmp_path: Path, source: str) -> None:
     assert _evidence(_one_file(tmp_path, source), "handler") == ["decorator"]
@@ -785,8 +788,11 @@ def test_a_transparent_name_bound_to_something_else_is_evidence(tmp_path: Path, 
         "from functools import cache\n\n@cache\ndef handler():\n    pass\n",
         "from abc import abstractmethod\n\n@abstractmethod\ndef handler():\n    pass\n",
         "@property\ndef handler():\n    pass\n",
+        "from typing import final\n\n@final\ndef handler():\n    pass\n",
+        "from abc import abstractproperty\n\n@abstractproperty\ndef handler():\n    pass\n",
     ],
-    ids=["functools wraps", "functools cache", "abc abstractmethod", "builtin property"],
+    ids=["functools wraps", "functools cache", "abc abstractmethod", "builtin property",
+         "typing final", "abc abstractproperty"],
 )
 def test_a_transparent_name_bound_to_the_standard_library_is_not(tmp_path: Path, source: str) -> None:
     assert _evidence(_one_file(tmp_path, source), "handler") is None

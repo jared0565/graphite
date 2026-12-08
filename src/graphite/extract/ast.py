@@ -1665,6 +1665,8 @@ def _python_value_reference(
 _PY_TRANSPARENT_DECORATOR_NAMES = frozenset({
     "staticmethod", "classmethod", "property", "abstractmethod", "overload", "override",
     "wraps", "cache", "lru_cache", "cached_property", "contextmanager", "asynccontextmanager",
+    # Both hand back the function they decorate (deferred minor of #182's review).
+    "final", "abstractproperty",
 })
 _PY_TRANSPARENT_MODULES = ("functools", "abc", "typing", "typing_extensions", "contextlib")
 _PY_TRANSPARENT_DECORATORS = frozenset(

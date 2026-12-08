@@ -271,8 +271,9 @@ this answer actually walked, not the whole graph:
   that may be invoked in a way that makes no edge — how many of the answered
   functions carry each reason: `decorator` (decorated by anything other than
   `staticmethod`, `classmethod`, `property` and its accessors,
-  `abstractmethod`, `overload`, `override`, `functools.wraps`, `cache`,
-  `lru_cache`, `cached_property` or a context-manager decorator; a bare
+  `abstractmethod`, `abstractproperty`, `overload`, `override`, `final`,
+  `functools.wraps`, `cache`, `lru_cache`, `cached_property` or a
+  context-manager decorator; a bare
   name counts as one of these only when it is the builtin or comes from
   `functools`, `abc`, `typing`, `typing_extensions` or `contextlib`, so a
   `wraps` imported from anywhere else is a decorator that may register), and

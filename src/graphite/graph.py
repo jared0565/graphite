@@ -50,10 +50,15 @@ def relation_attrs(data: dict[str, Any], relation: str) -> dict[str, Any]:
     `references` merged onto a `calls` would otherwise read the call's
     confidence and location. An edge of one relation, or one written before
     `by_relation` existed, answers with its own top-level attributes.
+
+    graph.json is read back from disk, so a damaged `by_relation` never raises:
+    a slice that is not a mapping answers {} (nothing known of that relation),
+    and a map that is not one is read as absent, like an older build's.
     """
     by_relation = data.get("by_relation")
-    if by_relation and relation in by_relation:
-        return by_relation[relation]
+    if isinstance(by_relation, dict) and relation in by_relation:
+        own = by_relation[relation]
+        return own if isinstance(own, dict) else {}
     return data if relation in edge_relations(data) else {}
 
 
