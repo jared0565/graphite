@@ -17,6 +17,14 @@ machine-checkable identity; the version is for humans.
 
 ### Fixed
 
+- **`init` writes `.mcp.json` and `.vscode/tasks.json` with LF line endings
+  on Windows.** Both are committed in consumer repos, and both were written
+  in text mode with the platform default, so Windows produced CRLF against an
+  `eol=lf` index (`git ls-files --eol`: `i/lf w/crlf`). A working-tree build
+  then differed from CI by content. Every other managed file already went
+  through `atomic_write_text`, which writes LF. A pre-existing CRLF file is
+  normalised on the next `init`.
+
 Three minors deferred by #182's final review:
 
 - **An unresolved Python import merged under a `calls` on the same node pair

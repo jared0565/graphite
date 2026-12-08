@@ -502,7 +502,11 @@ def ensure_vscode_activation_task(path: Path) -> dict[str, Any]:
     )
     document["tasks"] = kept
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    # `newline="\n"`: this file is committed in consumer repos; the platform
+    # default wrote CRLF on Windows against an `eol=lf` index.
+    path.write_text(
+        json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
     return {"path": str(path), "changed": True, "action": "written"}
 
 
@@ -557,7 +561,10 @@ def ensure_mcp_config(path: Path) -> dict[str, Any]:
         "args": ["-P", "-m", "graphite.mcp"],
     }
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    # LF for the same reason as the tasks.json writer above.
+    path.write_text(
+        json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
     return {"path": str(path), "changed": True, "action": "written"}
 
 

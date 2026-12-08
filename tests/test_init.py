@@ -474,6 +474,39 @@ def test_the_mcp_launch_is_not_shadowable(tmp_path: Path) -> None:
     assert entry["args"] == ["-P", "-m", "graphite.mcp"], entry
 
 
+@pytest.mark.parametrize(
+    ("writer", "relpath"),
+    [
+        ("ensure_mcp_config", ".mcp.json"),
+        ("ensure_vscode_activation_task", ".vscode/tasks.json"),
+    ],
+)
+@pytest.mark.parametrize("preexisting", [None, b'{\r\n  "x": 1\r\n}\r\n'])
+def test_init_json_files_are_written_with_lf_endings(
+    tmp_path: Path, writer: str, relpath: str, preexisting: bytes | None
+) -> None:
+    """Both files are COMMITTED in consumer repos. Written in text mode with the
+    platform default, Windows emitted CRLF -- so a repo whose `.gitattributes`
+    says `eol=lf` held `i/lf w/crlf` for `.mcp.json` (seen in graphite's own
+    working copy, 2026-12-08), and a working-tree build differed from CI by
+    content. Every other managed file already goes through
+    `atomic_write_text(newline="")`. A pre-existing CRLF file is normalised on
+    rewrite, because the writer re-serialises the whole document anyway.
+
+    Falsifiable only on Windows (POSIX text mode already writes LF); the CI
+    matrix runs windows-latest."""
+    path = tmp_path / relpath
+    if preexisting is not None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(preexisting)
+
+    getattr(init_module, writer)(path)
+
+    raw = path.read_bytes()
+    assert b"\r" not in raw, raw[:120]
+    assert raw.endswith(b"}\n"), raw[-20:]
+
+
 def test_the_vscode_activation_task_is_not_shadowable(tmp_path: Path) -> None:
     """Same defect, and this one fires by itself: `runOn: folderOpen` means
     opening the folder in VS Code, Cursor or Antigravity executes it. Nobody
