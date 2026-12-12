@@ -7,6 +7,8 @@ import json
 import pytest
 
 import graphite.cli as cli
+from graphite.routing.lifecycle_operator import LifecycleOperatorError
+from graphite.routing.service import RoutingServiceError
 
 
 class _Service:
@@ -433,3 +435,100 @@ def test_lifecycle_verification_prepare_stops_before_inference(
     assert payload["manifest"]["max_attempts"] == 1
     assert payload["manifest"]["fallback_enabled"] is False
     assert _LifecycleOperator.calls == ["verification-prepare"]
+
+
+# --- Service errors exit with exactly 1 (aramid mutation row 01a02ebb) -------
+# Each of these `return 1` survived the whole suite when rewritten to `return 2`
+# (hand run, 2026-12-12): the error paths were never driven. 2 already means
+# "not approved" on these commands, so a service failure that exits 2 would
+# read as a declined prompt.
+
+
+class _TTY(io.StringIO):
+    def isatty(self) -> bool:
+        return True
+
+
+class _FailingService(_Service):
+    def prepare(self, recommendation):
+        self.calls.append("prepare")
+        raise RoutingServiceError("worktree_unavailable")
+
+    def prepare_review(self, task_id):
+        self.calls.append("prepare_review")
+        raise RoutingServiceError("review_unavailable")
+
+    def _refuse(self, action):
+        self.calls.append(action)
+        raise RoutingServiceError(f"{action}_refused")
+
+    def accept(self, task_id, *, authority_granted):
+        self._refuse("accept")
+
+    def reject(self, task_id, *, authority_granted):
+        self._refuse("reject")
+
+    def cleanup(self, task_id, *, authority_granted):
+        self._refuse("cleanup")
+
+
+class _FailingLifecycleOperator(_LifecycleOperator):
+    def list_observations(self, *, limit):
+        self.calls.append(f"list:{limit}")
+        raise LifecycleOperatorError("lifecycle_storage_unavailable")
+
+
+def _last_json(out: str) -> dict:
+    """The last JSON document `_route_print` wrote (run prints two)."""
+    decoder = json.JSONDecoder()
+    docs, at = [], 0
+    while at < len(out):
+        if out[at].isspace():
+            at += 1
+            continue
+        doc, at = decoder.raw_decode(out, at)
+        docs.append(doc)
+    return docs[-1]
+
+
+def test_run_whose_prepare_fails_exits_1_and_never_executes(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "RoutingService", _FailingService)
+    assert cli.main(["route", "run", ".", "--objective", "review", "--json"]) == 1
+    assert _last_json(capsys.readouterr().out) == {"error": {"code": "worktree_unavailable"}}
+    assert _Service.calls == ["recommend", "prepare"]
+
+
+def test_review_whose_prepare_fails_exits_1(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "RoutingService", _FailingService)
+    assert cli.main(["route", "review", ".", "--task-id", "task-1", "--json"]) == 1
+    assert _last_json(capsys.readouterr().out) == {"error": {"code": "review_unavailable"}}
+    assert _Service.calls == ["prepare_review"]
+
+
+@pytest.mark.parametrize("action", ["accept", "reject", "cleanup"])
+def test_approved_terminal_action_the_service_refuses_exits_1(
+    action: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli, "RoutingService", _FailingService)
+    monkeypatch.setattr(cli.sys, "stdin", _TTY("yes\n"))
+    stdout = _TTY()
+    monkeypatch.setattr(cli.sys, "stdout", stdout)
+    monkeypatch.delenv("CI", raising=False)
+    # No --json: a JSON caller is never asked, so it never reaches the service.
+    assert cli.main(["route", action, ".", "--task-id", "task-1"]) == 1
+    assert _Service.calls == [action]
+    out = stdout.getvalue()
+    assert _last_json(out[out.index("{"):]) == {"error": {"code": f"{action}_refused"}}
+
+
+def test_lifecycle_operator_error_exits_1_with_its_code(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "LifecycleOperator", _FailingLifecycleOperator)
+    assert cli.main(["lifecycle", "list", ".", "--json"]) == 1
+    assert json.loads(capsys.readouterr().out) == {"error": {"code": "lifecycle_storage_unavailable"}}
+    assert _LifecycleOperator.calls == ["list:50"]
