@@ -15,3 +15,12 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    ignore:
+      # #194: tree-sitter 0.27.0 silently truncates builds (exit 0, most
+      # definitions lost). pyproject.toml caps it at <0.27 and
+      # tests/test_hardening.py::test_tree_sitter_is_capped_below_the_release_that_truncates_builds
+      # pins that cap, so a proposal to widen it can only fail CI (it did:
+      # PR #201). Lift this together with the cap, and only once a later
+      # release is measured not to truncate.
+      - dependency-name: "tree-sitter"
+        versions: [">=0.27"]
