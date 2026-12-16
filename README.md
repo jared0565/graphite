@@ -63,9 +63,9 @@ editable into a virtual environment **outside** the checkout — see
 Use the doctor before enabling optional integrations or when diagnosing a host. The fast command performs read-only checks; deep mode exercises the deterministic pipeline and configured integration boundaries:
 
 ```bash
-python -m graphite doctor .
-python -m graphite doctor . --deep
-python -m graphite doctor . --deep --include-llm
+python -P -m graphite doctor .
+python -P -m graphite doctor . --deep
+python -P -m graphite doctor . --deep --include-llm
 ```
 
 Each check is `ready` when usable, `optional` when an absent integration does not affect core operation, `degraded` when a non-core capability needs attention, or `blocked` when a core safety or execution requirement failed. The overall result is the most severe check. The exit code boundary is deliberately narrow: `blocked` exits 1, while `ready`, `optional`, and `degraded` exit 0. Use `--json` for the stable machine-readable report.
@@ -146,8 +146,8 @@ Installed for an interpreter, `python -P -m graphite` works from any project in 
 To onboard a new or existing project, run one command from anywhere:
 
 ```bash
-python -m graphite init /path/to/MyApp        # agent instructions + gitignore + first build + validation
-python -m graphite bootstrap /path/to/MyApp   # minimal variant: gitignore + AGENTS.md + build
+python -P -m graphite init /path/to/MyApp        # agent instructions + gitignore + first build + validation
+python -P -m graphite bootstrap /path/to/MyApp   # minimal variant: gitignore + AGENTS.md + build
 ```
 
 The machine-wide daemon (`graphite daemon /path/to/projects`) auto-discovers any project with standard markers (`.git`, `package.json`, `pyproject.toml`, `wrangler.toml`, `go.mod`, `Cargo.toml`) and keeps its graph fresh, so `init` is about wiring agent instructions, not registration. To exclude a directory (and its whole subtree) from supervision — e.g. a third-party SDK checkout — drop a `.graphite-ignore` file in it; the daemon skips it at the next discovery cycle.

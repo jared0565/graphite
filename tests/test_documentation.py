@@ -941,15 +941,28 @@ def test_readme_links_to_contributor_guides() -> None:
     assert "[Release guide](RELEASING.md)" in readme
 
 
+def test_readme_examples_keep_the_dash_p() -> None:
+    """The README tells readers to keep `-P`, so its own examples must.
+
+    `python -m graphite` puts the current directory first on `sys.path`, and a
+    `graphite.py` at a repository root is then imported in place of the
+    installed package. Until 2026-12-16 five examples here showed that form.
+    """
+    readme = read_document("README.md")
+
+    assert "python -P -m graphite" in readme
+    assert "python -m graphite" not in readme
+
+
 def test_readme_documents_system_readiness_and_optional_activation() -> None:
     readme = read_document("README.md")
     lines = set(readme.splitlines())
 
     assert "## System readiness and optional integrations" in lines
     for command in (
-        "python -m graphite doctor .",
-        "python -m graphite doctor . --deep",
-        "python -m graphite doctor . --deep --include-llm",
+        "python -P -m graphite doctor .",
+        "python -P -m graphite doctor . --deep",
+        "python -P -m graphite doctor . --deep --include-llm",
     ):
         assert command in lines
 
