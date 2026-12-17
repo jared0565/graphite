@@ -105,6 +105,51 @@ def test_a_section_at_the_end_of_a_file_with_no_final_newline_is_replaced(tmp_pa
     assert _read(path) == "# Notes\n\n" + GRAPHITE_AGENTS_SECTION.rstrip("\n")
 
 
+@pytest.mark.parametrize("earlier", EARLIER_TEXTS)
+def test_a_file_that_begins_with_the_section_is_replaced(tmp_path: Path, earlier: str) -> None:
+    """A heading at the very first character is still a heading.
+
+    Every other fixture here puts a title above the section, so a search that
+    skipped offset 0 passed them all.
+    """
+    path = tmp_path / "AGENTS.md"
+    _write(path, earlier)
+
+    result = ensure_agents(path, "project")
+
+    assert _read(path) == GRAPHITE_AGENTS_SECTION
+    assert result["section_state"] == "superseded"
+
+
+@pytest.mark.parametrize(
+    ("existing", "kept"),
+    [
+        pytest.param(None, "# project Agent Notes\n\n", id="no-file"),
+        pytest.param("", "", id="an-empty-file"),
+        pytest.param("# Notes", "# Notes\n\n", id="no-final-newline"),
+        pytest.param("# Notes\n", "# Notes\n\n", id="one-final-newline"),
+        pytest.param("# Notes\n\n", "# Notes\n\n", id="a-blank-line-already"),
+    ],
+)
+def test_a_new_section_follows_exactly_one_blank_line(tmp_path: Path, existing, kept: str) -> None:
+    """The path that appends is older than #205 and had no exact test.
+
+    The tests it had asked only that the heading was somewhere in the file, so
+    a section glued to the last line, or pushed down by a second blank line,
+    passed them. `ensure_agents` was changed around these lines, so they are
+    pinned here.
+    """
+    path = tmp_path / "AGENTS.md"
+    if existing is not None:
+        _write(path, existing)
+
+    result = ensure_agents(path, "project")
+
+    assert _read(path) == kept + GRAPHITE_AGENTS_SECTION
+    assert result["changed"] is True
+    assert result["section_state"] == "absent"
+
+
 def test_the_second_run_finds_nothing_left_to_replace(tmp_path: Path) -> None:
     path = tmp_path / "AGENTS.md"
     _write(path, "# Notes\n\n" + SHIPPED_UNTIL_1_9_4)
@@ -197,6 +242,7 @@ def test_a_file_with_no_section_still_gets_one(tmp_path: Path) -> None:
         pytest.param("# Notes\n\n" + GRAPHITE_AGENTS_SECTION, "current", id="current"),
         pytest.param("# Notes\n\n" + GRAPHITE_AGENTS_SECTION.rstrip("\n"), "current", id="current-no-final-newline"),
         pytest.param("# Notes\n\n" + SHIPPED_UNTIL_1_9_4, "superseded", id="superseded"),
+        pytest.param(SHIPPED_UNTIL_1_9_4, "superseded", id="superseded-at-the-first-character"),
         pytest.param("# Notes\r\n\r\n" + SHIPPED_UNTIL_1_9_4.replace("\n", "\r\n"), "superseded", id="superseded-crlf"),
         pytest.param("# Notes\r\n\r\n" + GRAPHITE_AGENTS_SECTION.replace("\n", "\r\n"), "current", id="current-crlf"),
         pytest.param("# Notes\n\n## Automatic Graphite Consult\n\nOur own words.\n", "unrecognized", id="unrecognized"),

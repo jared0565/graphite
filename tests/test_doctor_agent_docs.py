@@ -75,6 +75,13 @@ def _write(path: Path, text: str) -> None:
         pytest.param("Run `python tool.py`, then `python -P -m graphite build .`.", 0, id="a-script-then-a-safe-launch"),
         pytest.param("Run `python tool.py`, then `python -m graphite build .`.", 1, id="a-script-then-a-bare-launch"),
         pytest.param("python -P tool.py -m graphite", 0, id="dash-m-is-the-scripts-own-argument"),
+        # The text ends before the command does: nothing to count, and nothing
+        # to read past the last word.
+        pytest.param("Run it with python", 0, id="the-interpreter-is-the-last-word"),
+        pytest.param("Run it with python -B", 0, id="an-option-is-the-last-word"),
+        pytest.param("Run it with python -X", 0, id="an-option-that-takes-a-value-is-the-last-word"),
+        pytest.param("Run it with python -X utf8", 0, id="an-option-and-its-value-are-the-last-words"),
+        pytest.param("Run it with python -m", 0, id="dash-m-is-the-last-word"),
         # Not a launch at all.
         pytest.param("The python package graphite is installed with -m in mind.", 0, id="the-words-apart"),
         pytest.param("python -m", 0, id="no-module-named"),
@@ -112,7 +119,14 @@ def test_no_instruction_file_is_not_a_finding(tmp_path: Path) -> None:
     check = doctor.check_agent_docs(tmp_path)
 
     assert check.status == "optional"
-    assert check.details["watched"] == ()
+    assert check.details == {
+        "watched": (),
+        "unreadable": (),
+        "unprotected_launches": 0,
+        "findings": (),
+        "bootstrap_section": "absent",
+    }
+    assert check.remediation == ()
 
 
 def test_clean_instruction_files_are_ready(tmp_path: Path) -> None:
