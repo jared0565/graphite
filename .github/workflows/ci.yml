@@ -282,8 +282,8 @@ jobs:
           python -m venv ../.venvs/graphite-dev
           ../.venvs/graphite-dev/Scripts/python.exe -m pip install -e ".[dev,mcp]"
       - name: Install aramid and the tools its typecheck slot resolves on PATH
-        # aramid 0.20.10 is what this machine runs (its installed files match
-        # the wheel whose sha256 PyPI publishes, 59fe6cbe...5c50; 0.7.1
+        # aramid 0.21.9 is what this machine runs (its installed files match
+        # the wheel whose sha256 PyPI publishes, ba263586...a84a; 0.7.1
         # honours [tool.mypy] files/exclude in the typecheck slot and reports
         # `fresh_ledger_baseline`/`grandfathered`, 0.7.2 keeps registry keys
         # out of `expected` and stamps `run_id`/`recorded` in the report,
@@ -377,12 +377,40 @@ jobs:
         # inline markers adjudicated in .aramid-suppressions.toml, and 4
         # gitleaks blocks fixed at the source -- so this lands green.
         #
+        # 0.20.11 - 0.21.9 are 24 releases, and the pin sat on 0.20.10 while
+        # this machine moved through them: the same drift as above. So on
+        # 2026-12-16 the move was MEASURED before it was made. Same tree
+        # (b016a71d), both whole-repo and strict:
+        #
+        #   0.20.10 (CI run 49199941816)  vs  0.21.9 (this machine, --no-record)
+        #   pre-commit  tools_ran: gitleaks, gitleaks-inline, ruff,
+        #               ruff-inline, shadow                     -- identical
+        #               findings: 115 on both, block-tier 0     -- identical
+        #   pre-push    tools_ran: those five plus mypy, pip-audit,
+        #               python.exe, semgrep, semgrep-inline     -- identical
+        #               block-tier 0 on both, and no (tool, rule) pair on one
+        #               side only, apart from this machine's LLM reviewer,
+        #               which the next step disables here
+        #
+        # Between the two wheels: five modules added, 62 of 116 files
+        # changed, none removed, and one dependency floor moved (semgrep
+        # >=1.137 -> >=1.189.0). So this bump is expected to change nothing
+        # this job reports. It is made so that the next scanner aramid adds
+        # shows up here, and not only on one machine.
+        #
+        # One hazard met while measuring: in the first of two identical
+        # local pre-push runs pip-audit crashed building its temporary
+        # environment ("Failed to upgrade `pip`"). It passed when run alone
+        # and in the second run; the cause was not established. Under
+        # --strict a tool that degrades like that fails this job, as it
+        # should, and a re-run is the first thing to try.
+        #
         # Bump this
         # pin BY HAND: dependabot has never proposed it (zero aramid PRs
         # across 0.5.1 -> 0.17.9; the pin is a `run:` string, not a manifest).
         # mypy is installed for THIS interpreter because aramid's typecheck slot
         # runs it from PATH, not from the dev venv.
-        run: python -m pip install "aramid==0.20.10" "mypy>=1.14"
+        run: python -m pip install "aramid==0.21.9" "mypy>=1.14"
       - name: CI-only keys the repository leaves unset
         shell: bash
         # aramid merges defaults <- ~/.aramid/config.toml <- <root>/aramid.toml.
