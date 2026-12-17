@@ -14,14 +14,15 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from types import MappingProxyType
 from typing import Any, Callable, Iterable, Literal, Mapping, Protocol
 
-from .agent_settings import classify_hook_command, read_settings
+from .agent_settings import classify_hook_command, count_unprotected_module_launches, read_settings
+from .bootstrap import agents_section_state
 from .config import Config, default_projects_root
 from .daemon import read_daemon_status
 from .daemon_health import HealthOptions, evaluate_daemon_health
 from .freshness import FreshnessLimitError, check_graph_freshness
 from .git import GitError, GitRunner
 from .hookinstall import DEFAULT_HOOKS_DIRNAME, chain_slots, hook_shim_present, hooks_dir
-from .init import gitignored_managed_paths, managed_doc_paths
+from .init import agent_doc_paths, gitignored_managed_paths, managed_doc_paths
 from .hookshim import TRIGGERS
 from .llm import canonical_provider_name
 from .programs import resolve_program
@@ -293,6 +294,79 @@ def check_program_shadow(root: Path) -> DoctorCheck:
         details,
         ("Rename or remove each listed file, or set `NoDefaultCurrentDirectoryInExePath=1` in the environment that launches graphite.",),
     )
+
+
+#: An instruction file larger than this is not read. They are prose a person
+#: maintains; a megabyte is far past any real one and keeps the read bounded.
+_AGENT_DOC_LIMIT = 1024 * 1024
+#: The one file `bootstrap.ensure_agents` writes its section into.
+_BOOTSTRAP_SECTION_FILE = Path("AGENTS.md")
+
+
+def _read_agent_doc(path: Path) -> str | None:
+    """The file's text, or `None` when it is too large or is not UTF-8."""
+    try:
+        with path.open("rb") as handle:
+            data = handle.read(_AGENT_DOC_LIMIT + 1)
+        if len(data) > _AGENT_DOC_LIMIT:
+            return None
+        return data.decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def check_agent_docs(root: Path) -> DoctorCheck:
+    """Agent instruction files that launch graphite by `python -m` without `-P`.
+
+    An agent types what these files tell it to, from the repository root, which
+    is where `python -m graphite` lets a `graphite.py` run in place of the
+    installed package. `agent-hooks` reads hook commands and `managed-docs`
+    compares files with Git; until #205 nothing read what the prose says to
+    run, and an AGENTS.md section an older `bootstrap` wrote kept ten such
+    launches while this report read `ready`.
+
+    Reports and never rewrites: most of each file is the repository's own
+    words. Not gated on `GRAPHITE.md` like the checks beside it, because the
+    case that prompted it is a repository bootstrapped long ago and never
+    onboarded since. Details hold counts and names from `agent_doc_paths`, a
+    fixed list, never a path the repository chose or the text that was read.
+    """
+    code, label = "agent-docs", "Agent docs"
+    watched = [path for path in agent_doc_paths() if (root / path).is_file()]
+    if not watched:
+        return DoctorCheck(code, label, "optional", "No agent instruction file is present.", {"watched": (), "unreadable": (), "unprotected_launches": 0, "findings": (), "bootstrap_section": "absent"})
+
+    findings: list[dict[str, Any]] = []
+    unreadable: list[str] = []
+    section = "absent"
+    for path in watched:
+        text = _read_agent_doc(root / path)
+        if text is None:
+            unreadable.append(path.as_posix())
+            if path == _BOOTSTRAP_SECTION_FILE:
+                section = "unreadable"
+            continue
+        if path == _BOOTSTRAP_SECTION_FILE:
+            section = agents_section_state(text)
+        launches = count_unprotected_module_launches(text)
+        if launches:
+            findings.append({"file": path.as_posix(), "launches": launches})
+
+    total = sum(finding["launches"] for finding in findings)
+    details = {"watched": tuple(path.as_posix() for path in watched), "unreadable": tuple(unreadable), "unprotected_launches": total, "findings": tuple(findings), "bootstrap_section": section}
+    if not findings and not unreadable:
+        return DoctorCheck(code, label, "ready", "No agent instruction file launches graphite by `python -m` without `-P`.", details)
+
+    summaries, steps = [], []
+    if findings:
+        summaries.append(f"{total} launch(es) of graphite by `python -m` without `-P` in {len(findings)} agent instruction file(s); typed at a repository root, that form lets a `graphite.py` there run in place of the installed package")
+        if section == "superseded":
+            steps.append("AGENTS.md holds a section an earlier graphite wrote; `graphite bootstrap` replaces it with the current text.")
+        steps.append("Write each launch counted in details.findings as `python -P -m graphite ...`. `graphite init` rewrites the blocks graphite manages; the rest of each file is the repository's own text.")
+    if unreadable:
+        summaries.append(f"{len(unreadable)} could not be read as UTF-8 text of at most 1 MiB, so they were not inspected")
+        steps.append("Make the files in details.unreadable readable, then re-run `graphite doctor`.")
+    return DoctorCheck(code, label, "degraded", "; ".join(summaries) + ".", details, tuple(steps))
 
 
 def _scoped_output(root: Path, cfg: Config) -> Path:
@@ -706,7 +780,7 @@ def _incidents_check(root: Path) -> DoctorCheck:
 
 
 def _fast_checks(root: Path, cfg: Config, daemon_base: Path | None) -> list[DoctorCheck]:
-    checks: list[tuple[str, str, Callable[[], DoctorCheck]]] = [("python", "Python", check_python), ("git", "Git", lambda: check_git(root)), ("hooks", "Hooks", lambda: check_hooks(root)), ("agent-hooks", "Agent hooks", lambda: check_agent_hooks(root)), ("program-shadow", "Program shadow", lambda: check_program_shadow(root)),("managed-docs", "Managed docs", lambda: check_managed_docs(root)), ("graph", "Graph", lambda: check_graph(root, cfg)), ("daemon", "Daemon", lambda: check_daemon(root, daemon_base or root)), ("mcp", "MCP", check_mcp), ("typescript", "TypeScript", lambda: check_typescript(root)), ("llm", "LLM", lambda: check_llm_config(cfg)), ("incidents", "Incident ledger", lambda: _incidents_check(root))]
+    checks: list[tuple[str, str, Callable[[], DoctorCheck]]] = [("python", "Python", check_python), ("git", "Git", lambda: check_git(root)), ("hooks", "Hooks", lambda: check_hooks(root)), ("agent-hooks", "Agent hooks", lambda: check_agent_hooks(root)), ("program-shadow", "Program shadow", lambda: check_program_shadow(root)), ("agent-docs", "Agent docs", lambda: check_agent_docs(root)), ("managed-docs", "Managed docs", lambda: check_managed_docs(root)), ("graph", "Graph", lambda: check_graph(root, cfg)), ("daemon", "Daemon", lambda: check_daemon(root, daemon_base or root)), ("mcp", "MCP", check_mcp), ("typescript", "TypeScript", lambda: check_typescript(root)), ("llm", "LLM", lambda: check_llm_config(cfg)), ("incidents", "Incident ledger", lambda: _incidents_check(root))]
     results = []
     for code, label, check in checks:
         try:

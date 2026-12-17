@@ -1198,6 +1198,13 @@ def cmd_bootstrap(args: argparse.Namespace) -> int:
         for key in ("gitignore", "agents"):
             item = result[key]
             action = "updated" if item.get("changed") else "already current"
+            # `already current` over a section bootstrap did not recognise was
+            # a false answer, and `updated` hid that old text had been found
+            # (#205). The gitignore entry has no such state and falls through.
+            if item.get("section_state") == "superseded":
+                action = "refreshed, an earlier version's section replaced"
+            elif item.get("section_state") == "unrecognized":
+                action = "left unchanged, its section is not a text graphite wrote"
             print(f"  - {key}: {action} ({item.get('path')})")
         daemon = result["daemon"]
         daemon_note = "listed" if daemon.get("project_listed") else "not listed yet"

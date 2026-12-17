@@ -1,6 +1,7 @@
 """Project bootstrap helpers for Graphite-aware development workflows."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from dataclasses import dataclass
@@ -68,6 +69,60 @@ Graphite is a centrally installed Python package (importable from any repository
 For TypeScript, Graphite uses the local TypeScript compiler resolver automatically when available. If a project has a broken TypeScript setup, fall back with `python -P -m graphite --typescript-resolver disabled build .`.
 """
 
+#: Texts an earlier graphite wrote under that heading, each as (characters,
+#: sha256) of the section without its final newline. Only ever append: an entry
+#: is what is on disk in repositories bootstrapped by that version, and without
+#: it `ensure_agents` leaves their text in place for good (#205). The section
+#: was appended only where its heading was missing, so fixing the text in
+#: 1.10.0 fixed no file that already held it.
+#:
+#: Digests, not the texts: both hold ten `python -m graphite` commands, and a
+#: copy kept here would ship in the wheel and be one search-and-replace away
+#: from no longer matching anything. The first text of all (`fd58583`, one
+#: commit) is left out on purpose: it names a developer's install path, which
+#: no archive may carry, and it launches nothing by `python -m`.
+_SUPERSEDED_AGENTS_SECTIONS: tuple[tuple[int, str], ...] = (
+    # cbeb92e, development checkouts only: never in a tagged release.
+    (1348, "7e975c585296623110bc34bbb6abee3bb184ebbabe0a1328b7a6c6e2e568286b"),
+    # a75eef2, shipped in 0.2.0 through 1.9.4.
+    (1432, "da504d29b62d1cd52649452788a0b6f0e22fe7e5a669c6672435326e91fecbd5"),
+)
+
+
+def _superseded_spans(text: str) -> list[tuple[int, int]]:
+    """Where `text` holds a section that is exactly an earlier version's."""
+    spans: list[tuple[int, int]] = []
+    start = text.find(GRAPHITE_AGENTS_HEADER)
+    while start >= 0:
+        for length, digest in _SUPERSEDED_AGENTS_SECTIONS:
+            if hashlib.sha256(text[start:start + length].encode("utf-8")).hexdigest() == digest:
+                spans.append((start, start + length))
+                break
+        start = text.find(GRAPHITE_AGENTS_HEADER, start + 1)
+    return spans
+
+
+def agents_section_state(text: str) -> str:
+    """Which text a document holds under the bootstrap heading.
+
+    `absent`; `superseded`, exactly a text an earlier version wrote, which
+    `ensure_agents` replaces; `current`; or `unrecognized`, the heading over
+    words graphite did not write, which nothing here touches.
+
+    `superseded` is asked first, so a current copy elsewhere in the file cannot
+    hide a stale one. Line endings are folded because `doctor` hands this the
+    file as it is on disk; it is the one answer both that check and the writer
+    use, so they cannot disagree about what is stale.
+    """
+    text = text.replace("\r\n", "\n")
+    if GRAPHITE_AGENTS_HEADER not in text:
+        return "absent"
+    if _superseded_spans(text):
+        return "superseded"
+    if GRAPHITE_AGENTS_SECTION.rstrip("\n") in text:
+        return "current"
+    return "unrecognized"
+
 
 @dataclass(frozen=True)
 class BootstrapResult:
@@ -132,9 +187,9 @@ def ensure_agents(path: Path, project_name: str) -> dict[str, Any]:
         original = path.read_text(encoding="utf-8")
     else:
         original = f"# {project_name} Agent Notes\n\n"
-    changed = GRAPHITE_AGENTS_HEADER not in original
-    if changed:
-        new_text = original
+    state = agents_section_state(original)
+    new_text = original
+    if state == "absent":
         if new_text and not new_text.endswith("\n"):
             new_text += "\n"
         if new_text and not new_text.endswith("\n\n"):
@@ -142,11 +197,21 @@ def ensure_agents(path: Path, project_name: str) -> dict[str, Any]:
         new_text += GRAPHITE_AGENTS_SECTION
         if not new_text.endswith("\n"):
             new_text += "\n"
+    elif state == "superseded":
+        # Last span first, so the earlier offsets still point where they did.
+        for start, end in reversed(_superseded_spans(new_text)):
+            new_text = new_text[:start] + GRAPHITE_AGENTS_SECTION.rstrip("\n") + new_text[end:]
+    changed = new_text != original
+    if changed:
         atomic_write_text(path, new_text)
     return {
         "path": str(path),
         "changed": changed,
         "section": GRAPHITE_AGENTS_HEADER,
+        # What was FOUND, in `agents_section_state`'s words: `changed` alone
+        # cannot tell a section left alone because it is current from one left
+        # alone because it is not graphite's to rewrite.
+        "section_state": state,
     }
 
 

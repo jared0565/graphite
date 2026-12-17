@@ -941,17 +941,23 @@ def test_readme_links_to_contributor_guides() -> None:
     assert "[Release guide](RELEASING.md)" in readme
 
 
-def test_readme_examples_keep_the_dash_p() -> None:
-    """The README tells readers to keep `-P`, so its own examples must.
+@pytest.mark.parametrize("name", ["README.md", "AGENTS.md", "RELEASING.md", "CONTRIBUTING.md", "ARCHITECTURE.md"])
+def test_the_documents_people_and_agents_follow_keep_the_dash_p(name: str) -> None:
+    """The README tells readers to keep `-P`, so every example here must.
 
     `python -m graphite` puts the current directory first on `sys.path`, and a
     `graphite.py` at a repository root is then imported in place of the
-    installed package. Until 2026-12-16 five examples here showed that form.
-    """
-    readme = read_document("README.md")
+    installed package. Until 2026-12-16 five README examples showed that form.
+    Until #205 so did `AGENTS.md`, which agents read as instructions, and the
+    contributor and release checklists.
 
-    assert "python -P -m graphite" in readme
-    assert "python -m graphite" not in readme
+    The dated records under `docs/` are left as written, and
+    `docs/knowledge-base.md` names the form on purpose, to explain it.
+    """
+    document = read_document(name)
+
+    assert "python -P -m graphite" in document
+    assert "python -m graphite" not in document
 
 
 def test_readme_documents_system_readiness_and_optional_activation() -> None:

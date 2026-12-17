@@ -4,7 +4,7 @@ This guide describes the current internal architecture and the constraints contr
 
 ## System context
 
-Graphite is a local Python application. The public CLI is `graphite`, or equivalently `python -m graphite`, with command handling in `src/graphite/cli.py`. The optional `graphite-mcp` entry point in `src/graphite/mcp_server.py` exposes selected operations through MCP. Both are adapters over the same core modules; they are not alternative graph implementations.
+Graphite is a local Python application. The public CLI is `graphite`, or equivalently `python -P -m graphite`, with command handling in `src/graphite/cli.py`. The optional `graphite-mcp` entry point in `src/graphite/mcp_server.py` exposes selected operations through MCP. Both are adapters over the same core modules; they are not alternative graph implementations.
 
 Every canonical build is local-first and inference-free. It scans a repository, extracts structural facts, constructs and analyzes a directed graph, validates the public bundle, and writes local artifacts. Canonical operations force a scrubbed configuration, do not read provider credentials, and have no model-provider dependency. `src/graphite/llm.py` is reserved for the separate explicit overlay pipeline.
 

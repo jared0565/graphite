@@ -15,6 +15,53 @@ machine-checkable identity; the version is for humans.
 
 ## [Unreleased]
 
+`doctor` gains a check, so the release that carries this is a minor one
+(`docs/compatibility.md`: an addition is a minor). `DOC_VERSION` is unchanged
+at 16: `init` writes the same text.
+
+### Added
+
+- **`doctor` reads what agent instruction files tell an agent to run (#205).**
+  A new check, `agent-docs`, reads `GRAPHITE.md` and the per-platform files
+  (`AGENTS.md`, `CLAUDE.md` and the rest of `init`'s list) and counts launches
+  of the graphite package by `python -m` without `-P`. It reports `degraded`
+  with a count per file in `details.findings` and rewrites nothing: most of
+  each file is the repository's own text. `details.bootstrap_section` says
+  whether `AGENTS.md` holds the section `bootstrap` writes and in which form
+  (`absent`, `current`, `superseded`, `unrecognized`, `unreadable`). It is
+  not gated on `GRAPHITE.md`: the case behind it is a repository bootstrapped
+  long ago. A file over 1 MiB or not UTF-8 is reported as not inspected, never
+  as clean. A sentence that warns against the form is counted too, because
+  the text does not say which is which. Expect this check to read `degraded`
+  after the upgrade in a repository bootstrapped before 1.10.0.
+- **`bootstrap --json` says what it found under its `AGENTS.md` heading.**
+  `agents.section_state` is `absent`, `current`, `superseded` or
+  `unrecognized`. `agents.changed` keeps its meaning.
+
+### Fixed
+
+- **`bootstrap` replaces an `AGENTS.md` section an earlier version wrote
+  (#205).** The section headed `## Automatic Graphite Consult` was appended
+  only where the heading was missing. From 0.2.0 to 1.9.4 it held ten
+  `python -m graphite` commands with no `-P`, and a repository bootstrapped
+  then kept them: running `bootstrap` again under 1.11.1 changed nothing and
+  printed `already current`. The generator was corrected in 1.10.0; what it
+  had already written was not. A section that is exactly an earlier version's
+  text is now replaced in place, with the text around it untouched, and the
+  command prints `refreshed`. A section that matches no text graphite wrote
+  has been edited and is left alone; the command now says so instead of
+  `already current`. Two earlier texts are recognised, by length and digest
+  rather than by a copy of them: the one 0.2.0 to 1.9.4 shipped and one that
+  only development checkouts wrote. The very first text is not, because
+  recognising it would mean shipping a developer's install path; it launches
+  nothing by `python -m`. `init` does not reach this code, so the route to a
+  refreshed section is `graphite bootstrap`.
+- **graphite's own `AGENTS.md`, `RELEASING.md`, `CONTRIBUTING.md` and
+  `ARCHITECTURE.md` use `python -P -m graphite`.** `AGENTS.md` held the
+  development-checkout text above, ten launches without `-P`, in the file
+  agents working on graphite read first. The test that keeps the README on
+  the `-P` form now covers these four as well.
+
 ## [1.11.1] — 2026-12-08
 
 A patch release: five fixes, no field, command, option or exit code changed

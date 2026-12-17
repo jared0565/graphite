@@ -251,7 +251,7 @@ def managed_doc_paths() -> tuple[Path, ...]:
     absent and that is not a finding.
     """
     paths = {
-        Path("GRAPHITE.md"),
+        *agent_doc_paths(),
         Path(".claude/settings.json"),
         Path(".vscode/tasks.json"),
         # `.mcp.json` is how the channel broker actually reaches a repo. Left out
@@ -259,6 +259,20 @@ def managed_doc_paths() -> tuple[Path, ...]:
         # exact failure `.vscode/tasks.json` had until 2026-07-31.
         Path(".mcp.json"),
     }
+    return tuple(sorted(paths, key=lambda path: path.as_posix()))
+
+
+def agent_doc_paths() -> tuple[Path, ...]:
+    """The managed files an agent reads as INSTRUCTIONS: `GRAPHITE.md` and one
+    file per platform.
+
+    The part of `managed_doc_paths` that is prose. `doctor.check_agent_docs`
+    reads these for launches an agent is told to type; the rest of that set is
+    launch config, which is JSON and is other checks' business. Derived from
+    `PLATFORMS` for the reason given above: a platform added later is read
+    without anyone remembering to list it.
+    """
+    paths = {Path("GRAPHITE.md")}
     for spec in PLATFORMS.values():
         paths.update(Path(rel) for rel in spec.files)
     return tuple(sorted(paths, key=lambda path: path.as_posix()))
