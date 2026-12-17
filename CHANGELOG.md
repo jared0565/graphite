@@ -15,9 +15,22 @@ machine-checkable identity; the version is for humans.
 
 ## [Unreleased]
 
-`doctor` gains a check, so the release that carries this is a minor one
-(`docs/compatibility.md`: an addition is a minor). `DOC_VERSION` is unchanged
-at 16: `init` writes the same text.
+## [1.12.0] — 2026-12-17
+
+A minor release: `doctor` gains a check and `bootstrap --json` a field, plus
+fixes to what `bootstrap` left behind and to graphite's own documents. No
+command, option or exit code changes, and no field is removed or renamed
+(`docs/compatibility.md`: an addition is a minor). Two things to know before
+upgrading:
+
+- `DOC_VERSION` is unchanged at 16 and `init` writes the same files, byte for
+  byte, as 1.11.1. A repository bootstrapped before 1.10.0 is repaired by
+  `graphite bootstrap`, not by `init`, and `graphite doctor` now says which
+  repositories those are.
+- Extraction is unchanged: this repository's graph has the same nodes and
+  edges under 1.11.1 and 1.12.0. The engine fingerprint still moves, because
+  every source file of the package feeds it, so supervised graphs are
+  re-extracted once on their first build.
 
 ### Added
 
@@ -61,6 +74,11 @@ at 16: `init` writes the same text.
   development-checkout text above, ten launches without `-P`, in the file
   agents working on graphite read first. The test that keeps the README on
   the `-P` form now covers these four as well.
+- **The README's command examples use `python -P -m graphite`.** Five
+  examples (`doctor` three times, `init` and `bootstrap`) showed the bare
+  `python -m graphite` form in the file that says to keep the `-P`. The
+  README is the project description on PyPI, so that page changes with this
+  release.
 
 ## [1.11.1] — 2026-12-08
 
