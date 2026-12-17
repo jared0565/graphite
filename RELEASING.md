@@ -118,13 +118,13 @@ external directory named for this release. Do not add angle brackets.
 ```text
 python -m ruff check .
 python -m pytest
-python -m graphite --help
-python -m graphite scan --help
-python -m graphite build --help
-python -m graphite validate --help
-python -m graphite --llm none --output-dir "CHECK_DIR/graph-out" --cache-dir "CHECK_DIR/cache" scan .
-python -m graphite --llm none --output-dir "CHECK_DIR/graph-out" --cache-dir "CHECK_DIR/cache" build .
-python -m graphite validate --graph-json "CHECK_DIR/graph-out/graph.json" --json
+python -P -m graphite --help
+python -P -m graphite scan --help
+python -P -m graphite build --help
+python -P -m graphite validate --help
+python -P -m graphite --llm none --output-dir "CHECK_DIR/graph-out" --cache-dir "CHECK_DIR/cache" scan .
+python -P -m graphite --llm none --output-dir "CHECK_DIR/graph-out" --cache-dir "CHECK_DIR/cache" build .
+python -P -m graphite validate --graph-json "CHECK_DIR/graph-out/graph.json" --json
 ```
 
 The build must create valid deterministic JSON, Markdown, and HTML at `graph.json`,

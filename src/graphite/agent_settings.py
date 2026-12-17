@@ -173,6 +173,55 @@ def classify_hook_command(command: Any) -> str | None:
     return None if "-P" in flags[:marker] else "python_m_without_P"
 
 
+#: Interpreter options whose value is the NEXT word (`-X utf8`, `-W ignore`).
+_OPTIONS_WITH_A_VALUE = frozenset({"-X", "-W"})
+_DOCUMENT_WORD = re.compile(r"[^\s`]+")
+#: What a document wraps a command in: quotes, brackets, emphasis, and the
+#: punctuation of the sentence around it.
+_BEFORE_A_COMMAND = "\"'([{<*"
+_AFTER_A_MODULE = "\"'.,;:)]}>*"
+
+
+def count_unprotected_module_launches(text: str) -> int:
+    """How many times a document launches the graphite package by `python -m` without `-P`.
+
+    The same rule `classify_hook_command` applies to a hook, asked of prose:
+    which words are an interpreter, where the module name ends and what counts
+    as protected are all its answers, so a document and a hook cannot be judged
+    by two rules. What differs is finding the command. A hook is one command; a
+    document holds many beside ordinary words, so only options that directly
+    follow the interpreter are read. A `-m` further along belongs to whatever
+    came between.
+
+    The words are read across line breaks: hard-wrapped prose can break a
+    command inside its inline code, and an agent reads it as one command.
+
+    Counted wherever it is written, a sentence warning against the form
+    included: the text does not say which is which. A bare `graphite ...` is not
+    counted. graphite's own text calls it equivalent, and it is not a module
+    launch.
+    """
+    count = 0
+    words = _DOCUMENT_WORD.findall(text)
+    for index, word in enumerate(words):
+        if _executable_stem(word.lstrip(_BEFORE_A_COMMAND)) not in _INTERPRETER_STEMS:
+            continue
+        options: list[str] = []
+        cursor = index + 1
+        while cursor < len(words) and words[cursor].startswith("-") and words[cursor] != "-m":
+            options.append(words[cursor])
+            if words[cursor] in _OPTIONS_WITH_A_VALUE and cursor + 1 < len(words):
+                cursor += 1
+                options.append(words[cursor])
+            cursor += 1
+        if cursor + 1 >= len(words) or words[cursor] != "-m":
+            continue
+        module = words[cursor + 1].strip(_AFTER_A_MODULE)
+        if classify_hook_command(" ".join(["python", *options, "-m", module])) == "python_m_without_P":
+            count += 1
+    return count
+
+
 def existing_mode(root: Path) -> str | None:
     settings = _load_settings(root / ".claude" / "settings.json")
     if not settings:

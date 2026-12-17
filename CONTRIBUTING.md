@@ -95,7 +95,7 @@ Before requesting review, run all required checks through the dev environment's 
 python -m ruff check .
 python -m mypy                 # [tool.mypy] in pyproject.toml; 0 errors is the gate
 python -m pytest -q -rs        # -rs: a skip is visible, not a silent pass
-python -m graphite --help
+python -P -m graphite --help
 ```
 
 Focused tests shorten the feedback loop; they do not replace the full Ruff, mypy, pytest, and CLI smoke checks. Add behavior-level tests for new or changed contracts and ensure failures are meaningful rather than dependent on local machine state.

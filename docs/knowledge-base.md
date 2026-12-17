@@ -23,6 +23,18 @@ launcher, hook or `.mcp.json` entry without it is a defect — report it. A
 directory named `graphite/` with no `__init__.py` is only a namespace
 portion and cannot shadow.
 
+**`graphite doctor` reports `agent-docs` as degraded.** → An agent
+instruction file (`GRAPHITE.md`, `AGENTS.md`, `CLAUDE.md` and the other
+per-platform files) tells agents to launch graphite by `python -m` without
+`-P`. The usual source is the `## Automatic Graphite Consult` section of
+`AGENTS.md`: `bootstrap` wrote it without `-P` up to 1.9.4 and, until #205,
+never replaced a section that was already there. → Run `graphite bootstrap`:
+it replaces a section that is exactly an earlier version's text and leaves an
+edited one alone. `graphite init` rewrites the blocks graphite manages. Edit
+any launch that remains by hand; `details.findings` names the file and the
+count. The check counts the form wherever it is written, so a sentence that
+warns against it is counted too.
+
 **`graphite --version` prints a version but not the fingerprint you
 expected on another machine.** → The engine fingerprint folds in the parser
 packages present in *that* environment, so the same wheel has a different
